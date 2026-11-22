@@ -306,7 +306,22 @@ export class OrdersService {
     const changed = await this.prisma.$transaction(async (tx) => {
       const r = await tx.order.updateMany({ where: { id: orderId, status: 'PAID' }, data: { status: 'REFUNDED' } });
       if (r.count === 0) return false;
-      await tx.enrollment.updateMany({ where: { orderId }, data: { status: 'REVOKED' } });
+      // Akses yang berasal dari order ini: kembali ke paket tertinggi dari order lunas lain untuk kelas
+      // yang sama (mis. refund upgrade Pro → kembali ke Dasar yang sudah dibayar); bila tidak ada, dicabut.
+      const enrollments = await tx.enrollment.findMany({ where: { orderId }, select: { id: true, userId: true, productId: true } });
+      for (const e of enrollments) {
+        const previous = await tx.orderItem.findFirst({
+          where: { productId: e.productId, orderId: { not: orderId }, order: { userId: e.userId, status: 'PAID' } },
+          orderBy: [{ tier: 'desc' }, { order: { paidAt: 'desc' } }],
+          select: { orderId: true, planCode: true, tier: true },
+        });
+        await tx.enrollment.update({
+          where: { id: e.id },
+          data: previous
+            ? { status: 'ACTIVE', planCode: previous.planCode, tier: previous.tier, orderId: previous.orderId }
+            : { status: 'REVOKED' },
+        });
+      }
       await tx.auditLog.create({ data: { actorId, action: 'order.refund', targetType: 'Order', targetId: orderId } });
       return true;
     });

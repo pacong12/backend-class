@@ -14,7 +14,8 @@ function setup(env: Record<string, string> = {}) {
     order: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), findUniqueOrThrow: vi.fn(), update: vi.fn() },
     payment: { updateMany: vi.fn() },
     user: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(async ({ create }: any) => ({ id: 'new-user', ...create })) },
-    enrollment: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(), updateMany: vi.fn() },
+    enrollment: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]), update: vi.fn() },
+    orderItem: { findFirst: vi.fn().mockResolvedValue(null) },
     coupon: { update: vi.fn() },
     auditLog: { create: vi.fn() },
   };
@@ -413,16 +414,45 @@ describe('OrdersService.reconcile & refund', () => {
     await expect(s.service.reconcile('o1')).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('refund hanya untuk order PAID, dan mencabut aksesnya', async () => {
+  it('refund hanya untuk order PAID', async () => {
     const s = setup();
     s.tx.order.updateMany.mockResolvedValueOnce({ count: 0 });
     await expect(s.service.refund('o1', 'admin-1')).rejects.toBeInstanceOf(ConflictException);
     expect(s.tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'o1', status: 'PAID' }, data: { status: 'REFUNDED' } });
+    expect(s.tx.enrollment.update).not.toHaveBeenCalled();
+  });
 
+  it('tanpa order lunas lain untuk kelas itu: akses dicabut', async () => {
+    const s = setup();
     s.tx.order.updateMany.mockResolvedValueOnce({ count: 1 });
+    s.tx.enrollment.findMany.mockResolvedValue([{ id: 'e1', userId: 'u1', productId: 'p1' }]);
     await expect(s.service.refund('o1', 'admin-1')).resolves.toEqual({ ok: true });
-    expect(s.tx.enrollment.updateMany).toHaveBeenCalledWith({ where: { orderId: 'o1' }, data: { status: 'REVOKED' } });
+    expect(s.tx.enrollment.findMany).toHaveBeenCalledWith({ where: { orderId: 'o1' }, select: { id: true, userId: true, productId: true } });
+    expect(s.tx.enrollment.update).toHaveBeenCalledWith({ where: { id: 'e1' }, data: { status: 'REVOKED' } });
     expect(s.tx.auditLog.create.mock.calls[0][0].data).toMatchObject({ actorId: 'admin-1', action: 'order.refund' });
+  });
+
+  it('refund upgrade: akses kembali ke paket tertinggi dari order lunas lain', async () => {
+    const s = setup();
+    s.tx.order.updateMany.mockResolvedValueOnce({ count: 1 });
+    s.tx.enrollment.findMany.mockResolvedValue([{ id: 'e1', userId: 'u1', productId: 'p1' }]);
+    s.tx.orderItem.findFirst.mockResolvedValue({ orderId: 'o-dasar', planCode: 'dasar', tier: 1 });
+    await s.service.refund('o-pro', 'admin-1');
+    expect(s.tx.orderItem.findFirst.mock.calls[0][0]).toMatchObject({
+      where: { productId: 'p1', orderId: { not: 'o-pro' }, order: { userId: 'u1', status: 'PAID' } },
+      orderBy: [{ tier: 'desc' }, { order: { paidAt: 'desc' } }],
+    });
+    expect(s.tx.enrollment.update).toHaveBeenCalledWith({
+      where: { id: 'e1' }, data: { status: 'ACTIVE', planCode: 'dasar', tier: 1, orderId: 'o-dasar' },
+    });
+  });
+
+  it('akses yang diberikan admin (bukan dari order ini) tidak tersentuh', async () => {
+    const s = setup();
+    s.tx.order.updateMany.mockResolvedValueOnce({ count: 1 });
+    s.tx.enrollment.findMany.mockResolvedValue([]);
+    await s.service.refund('o1', 'admin-1');
+    expect(s.tx.enrollment.update).not.toHaveBeenCalled();
   });
 });
 
