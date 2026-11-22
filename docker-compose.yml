@@ -31,6 +31,8 @@ services:
   api:
     build: { context: ., target: runtime }
     restart: unless-stopped
+    # Waktu untuk menyelesaikan request yang sedang berjalan saat berhenti (DOKU timeout 20 dtk)
+    stop_grace_period: 30s
     env_file: .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-kelas}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kelas_api}

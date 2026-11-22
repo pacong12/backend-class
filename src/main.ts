@@ -39,6 +39,9 @@ async function bootstrap() {
       .build();
     SwaggerModule.setup('api/docs', app, () => SwaggerModule.createDocument(app, doc), { jsonDocumentUrl: 'api/docs-json' });
   }
+  // SIGTERM (docker stop / rilis baru): berhenti menerima request baru, selesaikan yang sedang
+  // berjalan (mis. checkout yang menunggu DOKU), lalu tutup koneksi database dan job terjadwal.
+  app.enableShutdownHooks();
   await app.listen(process.env.PORT ?? 3000);
 }
 await bootstrap();
