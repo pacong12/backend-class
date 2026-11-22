@@ -1,6 +1,11 @@
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
+  // Ditetapkan eksplisit: tanpa ini Prisma menebak dari tsconfig.json, dan di build Docker
+  // (generate jalan sebelum tsconfig disalin) hasilnya import ".ts" yang gagal di runtime.
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
 }
 
 datasource db {

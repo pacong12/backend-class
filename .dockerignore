@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+src/generated
+.git
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.claude
+.agents
+test
+**/*.spec.ts
+src/test-utils

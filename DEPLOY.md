@@ -1,0 +1,114 @@
+# Panduan Deploy
+
+Backend kelas online: NestJS + PostgreSQL, pembayaran DOKU Checkout, email Resend, file & video Cloudflare R2.
+
+## 1. Yang disiapkan
+
+| Layanan | Yang dibutuhkan |
+|---|---|
+| Server (VPS) | Docker + Docker Compose, domain untuk API (mis. `api.formatngedit.my.id`) dengan HTTPS |
+| DOKU | Akun **produksi**, Client ID & Secret Key (Back Office → Integration → API Keys) |
+| Resend | API key + domain pengirim yang sudah **diverifikasi** (Resend → Domains) |
+| Cloudflare R2 | Bucket **privat** + API token *Object Read & Write* untuk bucket itu |
+
+## 2. Isi `.env`
+
+```bash
+cp .env.example .env
+openssl rand -hex 32   # untuk JWT_ACCESS_SECRET
+```
+
+Wajib di produksi (server menolak start bila kurang, dengan pesan yang menyebut variabelnya):
+
+| Variabel | Isi |
+|---|---|
+| `NODE_ENV` | `production` |
+| `APP_URL` | URL publik API, **https** (dipakai untuk URL notifikasi DOKU) |
+| `FRONTEND_URL` | URL frontend; boleh beberapa, dipisah koma. Yang pertama dipakai untuk tautan di email |
+| `POSTGRES_PASSWORD` | Password database (dipakai docker-compose) |
+| `JWT_ACCESS_SECRET` | Minimal 32 karakter acak |
+| `DOKU_BASE_URL` | `https://api.doku.com` |
+| `DOKU_CLIENT_ID`, `DOKU_SECRET_KEY` | Kredensial **produksi** |
+| `RESEND_API_KEY`, `MAIL_FROM` | Mis. `Formatngedit <kelas@formatngedit.my.id>` |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Dari Cloudflare R2 |
+| `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD` | Akun admin pertama (dipakai sekali oleh seed) |
+
+Bila server di belakang reverse proxy (Nginx/Caddy/Cloudflare), isi `TRUST_PROXY=1` agar rate limit login memakai IP asli pengunjung.
+
+## 3. Jalankan
+
+```bash
+docker compose up -d --build                       # db → migrate (otomatis) → api
+docker compose run --rm --no-deps migrate npm run seed   # sekali: buat superadmin
+curl https://api.domain-anda/api/health            # {"status":"ok"}
+```
+
+Rilis berikutnya cukup:
+
+```bash
+git pull && docker compose up -d --build
+```
+
+Migrasi database baru dijalankan otomatis oleh service `migrate` sebelum API start.
+
+## 4. HTTPS & reverse proxy
+
+Contoh Caddy (sertifikat HTTPS otomatis):
+
+```
+api.formatngedit.my.id {
+    reverse_proxy localhost:3000
+}
+```
+
+## 5. Konfigurasi di dashboard pihak ketiga
+
+**DOKU (Back Office produksi)**
+- Notification URL tiap metode bayar (Settings → Payment Settings) dan Expired Notification URL
+  (Settings → Checkout Appearance → Expired Settings): `https://<APP_URL>/api/payments/doku/notify`
+- API ini juga mengirim URL tersebut per transaksi (`override_notification_url`) bila `APP_URL` https.
+- Status `FAILED` sengaja diabaikan (pembeli bisa mencoba metode lain); akses hanya diberikan dari
+  notifikasi `SUCCESS` yang signature-nya valid. Bila ada pembayaran yang notifikasinya tidak sampai,
+  admin bisa menjalankan `POST /api/admin/orders/:id/reconcile`.
+
+**Resend**: verifikasi domain pengirim (DNS SPF/DKIM). Tanpa itu Resend menolak email dan pembeli
+tidak menerima tautan atur password (admin tetap bisa mengirim ulang lewat
+`POST /api/admin/users/:id/password-reset`).
+
+**Cloudflare R2**: biarkan bucket **privat** (jangan aktifkan public access). Semua akses lewat signed
+URL berumur pendek (video 4 jam, unduhan 10 menit). Pasang CORS di bucket (R2 → bucket → Settings →
+CORS policy) agar admin bisa upload dari browser dan member bisa memutar video:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://kelas.formatngedit.my.id"],
+    "AllowedMethods": ["GET", "HEAD", "PUT"],
+    "AllowedHeaders": ["content-type", "range"],
+    "ExposeHeaders": ["Content-Length", "Content-Range", "Accept-Ranges", "ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Satu upload maksimal 5 GiB (batas satu PUT di R2).
+
+## 6. Backup database
+
+```bash
+# harian, simpan di luar server
+docker compose exec -T db pg_dump -U kelas -Fc kelas_api > backup-$(date +%F).dump
+# pulihkan
+docker compose exec -T db pg_restore -U kelas -d kelas_api --clean < backup-YYYY-MM-DD.dump
+```
+
+## 7. Checklist sebelum go-live
+
+- [ ] `NODE_ENV=production` dan server start tanpa error konfigurasi
+- [ ] `DOKU_BASE_URL=https://api.doku.com` dengan kredensial produksi; notification URL terdaftar
+- [ ] Satu transaksi uji nominal kecil: bayar → email akses masuk → bisa login & membuka kelas
+- [ ] Domain Resend terverifikasi; email masuk inbox (bukan spam)
+- [ ] Bucket R2 privat + CORS terpasang; upload & putar video dari frontend berhasil
+- [ ] `SUPERADMIN_PASSWORD` kuat; setelah seed, nilainya boleh dihapus dari `.env`
+- [ ] Backup database terjadwal
+- [ ] `/api/docs` tidak terbuka di produksi (kecuali sengaja `SWAGGER_ENABLED=true`)

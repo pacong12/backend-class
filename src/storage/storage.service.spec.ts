@@ -20,6 +20,12 @@ describe('StorageService (R2)', () => {
     expect(r.expiresAt.getTime() - Date.now()).toBeGreaterThan(590_000);
   });
 
+  it('R2_ENDPOINT menggantikan endpoint bawaan (mis. bucket EU)', async () => {
+    const u = new URL((await storage({ R2_ENDPOINT: 'https://acc123.eu.r2.cloudflarestorage.com' }).readUrl('a/b.mp4', 60)).url);
+    expect(u.origin).toBe('https://acc123.eu.r2.cloudflarestorage.com');
+    expect(u.pathname).toBe('/kelas-media/a/b.mp4');
+  });
+
   it('tanpa parameter checksum tambahan (kompatibel R2)', async () => {
     const u = new URL((await storage().readUrl('a/b.mp4', 60)).url);
     expect(u.searchParams.has('x-amz-checksum-mode')).toBe(false);

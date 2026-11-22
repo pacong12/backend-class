@@ -34,7 +34,8 @@ export class StorageService {
     if (!this.configured) throw new ServiceUnavailableException('Penyimpanan file (R2) belum dikonfigurasi.');
     this.client ??= new S3Client({
       region: 'auto',
-      endpoint: `https://${this.env('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com`,
+      // R2_ENDPOINT opsional: bucket yurisdiksi EU (https://<akun>.eu.r2.cloudflarestorage.com) atau server uji S3
+      endpoint: this.env('R2_ENDPOINT') || `https://${this.env('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com`,
       credentials: { accessKeyId: this.env('R2_ACCESS_KEY_ID'), secretAccessKey: this.env('R2_SECRET_ACCESS_KEY') },
       // URL gaya path (…r2.cloudflarestorage.com/<bucket>/<key>): aman untuk nama bucket bertitik
       forcePathStyle: true,
