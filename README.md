@@ -47,6 +47,22 @@ secret uji. Data uji bertanda acak per run dan dihapus di akhir.
 | `src/mail` | Resend + template email |
 | `src/config` | Validasi `.env` saat start |
 
+## Akun member
+
+| Endpoint | Fungsi |
+|---|---|
+| `POST /api/auth/register` | Daftar `{ name, email, password }` → **202**. Respons sama walau email sudah terdaftar. Lanjutkan dengan login. |
+| `POST /api/auth/verify-email` | `{ token }` dari tautan email `/verifikasi-email?token=…` (24 jam, sekali pakai) |
+| `POST /api/auth/resend-verification` | Kirim ulang (login; jeda 1 menit; 409 bila sudah terverifikasi) |
+| `POST /api/auth/forgot-password` | Email tautan `/atur-password?token=…` (2 jam) |
+| `POST /api/auth/set-password` | `{ token, newPassword }` — juga menandai email terverifikasi |
+
+- Member **boleh login sebelum verifikasi**; tampilkan pengingat bila `emailVerified` di `GET /api/auth/me` bernilai `false`.
+- Pembelian ke akun yang belum terverifikasi memperlakukannya seperti akun baru (password diganti, tautan
+  atur password ke email) supaya akses tidak jatuh ke orang yang mendaftar memakai email orang lain.
+- Akun daftar-sendiri yang tidak diverifikasi 7 hari dan tanpa transaksi dihapus otomatis.
+- Halaman frontend yang dirujuk email: `/masuk`, `/lupa-password`, `/atur-password`, `/verifikasi-email`.
+
 ## Login dari frontend
 
 Refresh token disimpan di cookie `httpOnly` (tidak bisa dibaca JavaScript), access token di memori:
