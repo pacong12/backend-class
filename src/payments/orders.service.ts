@@ -28,12 +28,39 @@ export class OrdersService {
     private readonly config: ConfigService,
   ) {}
 
-  // ───────── Checkout ─────────
-  async checkout(dto: CheckoutDto) {
-    const email = dto.buyerEmail.trim().toLowerCase();
+  // ───────── Harga ─────────
+  /**
+   * Satu-satunya tempat harga dihitung, dipakai oleh cek harga (halaman jualan) dan checkout,
+   * sehingga yang ditampilkan selalu sama dengan yang ditagihkan.
+   */
+  async quote(dto: { productSlug: string; planCode: string; couponCode?: string }) {
     const product = await this.prisma.product.findUnique({ where: { slug: dto.productSlug }, include: { plans: true } });
     const plan = product?.plans.find((p) => p.code === dto.planCode && p.isActive);
     if (!product || !product.isPublished || !plan) throw new NotFoundException('Produk atau paket tidak tersedia.');
+    const subtotal = plan.price;
+    const coupon = dto.couponCode ? await this.validCoupon(dto.couponCode, product.id) : null;
+    const discount = coupon ? Math.min(subtotal, coupon.type === 'PERCENT' ? Math.floor((subtotal * coupon.value) / 100) : coupon.value) : 0;
+    return { product, plan, coupon, subtotal, discount, total: subtotal - discount };
+  }
+
+  /** Versi publik dari quote(): hanya data yang boleh dilihat calon pembeli. */
+  async publicQuote(dto: { productSlug: string; planCode: string; couponCode?: string }) {
+    const q = await this.quote(dto);
+    return {
+      product: { slug: q.product.slug, title: q.product.title },
+      plan: { code: q.plan.code, name: q.plan.name, tier: q.plan.tier },
+      coupon: q.coupon ? { code: q.coupon.code, type: q.coupon.type, value: q.coupon.value } : null,
+      subtotal: q.subtotal,
+      discount: q.discount,
+      total: q.total,
+      currency: 'IDR',
+    };
+  }
+
+  // ───────── Checkout ─────────
+  async checkout(dto: CheckoutDto) {
+    const email = dto.buyerEmail.trim().toLowerCase();
+    const { product, plan, coupon, subtotal, discount, total } = await this.quote(dto);
 
     // Sudah punya akses dengan tier setara/lebih tinggi → jangan ditagih lagi
     const existing = await this.prisma.enrollment.findFirst({
@@ -41,11 +68,6 @@ export class OrdersService {
     });
     if (existing) throw new BadRequestException('Email ini sudah punya akses ke paket tersebut.');
 
-    // Harga selalu dihitung di server
-    const subtotal = plan.price;
-    const coupon = dto.couponCode ? await this.validCoupon(dto.couponCode, product.id) : null;
-    const discount = coupon ? Math.min(subtotal, coupon.type === 'PERCENT' ? Math.floor((subtotal * coupon.value) / 100) : coupon.value) : 0;
-    const total = subtotal - discount;
     const orderNo = newOrderNo();
     const expiresAt = new Date(Date.now() + DUE_MINUTES * 60_000);
     const user = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });

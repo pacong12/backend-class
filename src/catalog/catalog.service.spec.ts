@@ -1,0 +1,73 @@
+import { NotFoundException } from '@nestjs/common';
+import { IS_PUBLIC_KEY } from '../common/decorators.js';
+import { CatalogController } from './catalog.controller.js';
+import { CatalogService } from './catalog.service.js';
+
+const productRow = (over: Record<string, unknown> = {}) => ({
+  slug: 'kelas', title: 'Kelas AI', description: 'd', coverUrl: null, price: 99000, compareAtPrice: 199000,
+  plans: [{ code: 'standar', name: 'Standar', tier: 1, price: 150000 }, { code: 'kreator', name: 'Kreator', tier: 2, price: 300000 }],
+  modules: [
+    { title: 'Bab 1', summary: null, minTier: 1, lessons: [
+      { id: 'l1', title: 'Intro', type: 'VIDEO', durationSec: 120, minTier: 1, isPreview: true },
+      { id: 'l2', title: 'Dasar', type: 'VIDEO', durationSec: null, minTier: 1, isPreview: false },
+    ] },
+    { title: 'Bab 2', summary: null, minTier: 2, lessons: [{ id: 'l3', title: 'Pro', type: 'TEXT', durationSec: 300, minTier: 2, isPreview: false }] },
+  ],
+  ...over,
+});
+
+function setup() {
+  const prisma = { product: { findMany: vi.fn(), findFirst: vi.fn() } };
+  return { service: new CatalogService(prisma as any), prisma };
+}
+
+describe('CatalogService', () => {
+  it('controller katalog terbuka tanpa login', () => {
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, CatalogController)).toBe(true);
+  });
+
+  it('daftar: hanya produk, paket, modul, dan lesson yang terbit', async () => {
+    const s = setup();
+    s.prisma.product.findMany.mockResolvedValue([]);
+    await s.service.list();
+    const q = s.prisma.product.findMany.mock.calls[0][0];
+    expect(q.where).toEqual({ isPublished: true });
+    expect(q.select.plans.where).toEqual({ isActive: true });
+    expect(q.select.modules.where).toEqual({ isPublished: true });
+    expect(q.select.modules.select.lessons.where).toEqual({ isPublished: true });
+  });
+
+  it('daftar: statistik dan harga mulai dari paket termurah', async () => {
+    const s = setup();
+    s.prisma.product.findMany.mockResolvedValue([productRow()]);
+    const [p] = await s.service.list();
+    expect(p).toMatchObject({ moduleCount: 2, lessonCount: 3, totalDurationSec: 420, startingPrice: 150000 });
+    expect(p).not.toHaveProperty('modules');
+  });
+
+  it('harga mulai = harga produk bila belum ada paket aktif', async () => {
+    const s = setup();
+    s.prisma.product.findMany.mockResolvedValue([productRow({ plans: [] })]);
+    expect((await s.service.list())[0].startingPrice).toBe(99000);
+  });
+
+  it('detail: 404 untuk kelas yang tidak ada atau draf', async () => {
+    const s = setup();
+    s.prisma.product.findFirst.mockResolvedValue(null);
+    await expect(s.service.detail('x')).rejects.toBeInstanceOf(NotFoundException);
+    expect(s.prisma.product.findFirst.mock.calls[0][0].where).toEqual({ slug: 'x', isPublished: true });
+  });
+
+  it('detail: silabus tanpa isi materi; id lesson hanya untuk preview', async () => {
+    const s = setup();
+    s.prisma.product.findFirst.mockResolvedValue(productRow());
+    const d = await s.service.detail('kelas');
+    const lessons = d.curriculum.flatMap((m: any) => m.lessons);
+    expect(lessons.map((l: any) => l.previewLessonId)).toEqual(['l1', null, null]);
+    expect(lessons.every((l: any) => !('id' in l))).toBe(true);
+
+    // Query tidak pernah memilih kolom isi materi
+    const lessonSelect = s.prisma.product.findFirst.mock.calls[0][0].select.modules.select.lessons.select;
+    for (const forbidden of ['videoAssetId', 'blocks', 'resources', 'prompts', 'body']) expect(lessonSelect).not.toHaveProperty(forbidden);
+  });
+});

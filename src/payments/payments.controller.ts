@@ -4,7 +4,7 @@ import type { Request } from 'express';
 import { CurrentUser, Public, Roles, type AuthUser } from '../common/decorators.js';
 import { DokuClient } from './doku.client.js';
 import { OrdersService } from './orders.service.js';
-import { CheckoutDto } from './payments.dto.js';
+import { CheckoutDto, QuoteDto } from './payments.dto.js';
 
 export const DOKU_NOTIFY_PATH = '/api/payments/doku/notify';
 
@@ -16,6 +16,15 @@ export class PaymentsController {
     private readonly orders: OrdersService,
     private readonly doku: DokuClient,
   ) {}
+
+  /** Cek harga & kupon sebelum bayar. Tidak membuat order. */
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('checkout/quote')
+  quote(@Body() dto: QuoteDto) {
+    return this.orders.publicQuote(dto);
+  }
 
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })

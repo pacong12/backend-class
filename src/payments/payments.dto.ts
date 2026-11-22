@@ -1,5 +1,11 @@
 import { IsEmail, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
+export class QuoteDto {
+  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) productSlug: string;
+  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) planCode: string;
+  @IsOptional() @IsString() @MaxLength(50) couponCode?: string;
+}
+
 export class CheckoutDto {
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) productSlug: string;
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) planCode: string;

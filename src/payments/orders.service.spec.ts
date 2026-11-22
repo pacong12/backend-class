@@ -376,3 +376,38 @@ describe('OrdersService.reconcile & refund', () => {
     expect(s.tx.auditLog.create.mock.calls[0][0].data).toMatchObject({ actorId: 'admin-1', action: 'order.refund' });
   });
 });
+
+describe('OrdersService.publicQuote', () => {
+  it('menghitung harga sama persis dengan checkout dan hanya membuka data publik', async () => {
+    const s = setup();
+    s.prisma.coupon.findUnique.mockResolvedValue(coupon({ id: 'rahasia', usedCount: 7, maxUses: 100 }));
+    const q = await s.service.publicQuote({ productSlug: 'kelas', planCode: 'standar', couponCode: 'hemat' });
+    expect(q).toEqual({
+      product: { slug: 'kelas', title: 'Kelas AI' },
+      plan: { code: 'standar', name: 'Standar', tier: 1 },
+      coupon: { code: 'HEMAT', type: 'PERCENT', value: 20 },
+      subtotal: 150000, discount: 30000, total: 120000, currency: 'IDR',
+    });
+
+    await s.service.checkout({ ...dto, couponCode: 'hemat' });
+    expect(s.prisma.order.create.mock.calls[0][0].data).toMatchObject({ subtotal: q.subtotal, discount: q.discount, total: q.total });
+  });
+
+  it('tanpa kupon: diskon 0', async () => {
+    const s = setup();
+    await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'standar' })).resolves.toMatchObject({ coupon: null, discount: 0, total: 150000 });
+  });
+
+  it('tidak membuat order', async () => {
+    const s = setup();
+    await s.service.publicQuote({ productSlug: 'kelas', planCode: 'standar' });
+    expect(s.prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('kupon tidak berlaku dan paket tidak ada ditolak dengan pesan yang sama seperti checkout', async () => {
+    const s = setup();
+    s.prisma.coupon.findUnique.mockResolvedValue(coupon({ isActive: false }));
+    await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'standar', couponCode: 'X' })).rejects.toThrow('Kupon tidak berlaku');
+    await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'vip' })).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
