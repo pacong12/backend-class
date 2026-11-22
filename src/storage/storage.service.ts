@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand, NotFound, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -63,6 +63,17 @@ export class StorageService {
     // Content-Type ikut ditandatangani: URL upload video tidak bisa dipakai mengunggah jenis file lain
     const url = await getSignedUrl(this.s3(), cmd, { expiresIn: expiresInSec, signableHeaders: new Set(['content-type']) });
     return { url, expiresAt: new Date(Date.now() + expiresInSec * 1000) };
+  }
+
+  /** Apakah file benar-benar ada di bucket (HEAD). Error selain "tidak ada" diteruskan. */
+  async exists(key: string) {
+    try {
+      await this.s3().send(new HeadObjectCommand({ Bucket: this.env('R2_BUCKET'), Key: key }));
+      return true;
+    } catch (e) {
+      if (e instanceof NotFound || (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return false;
+      throw e;
+    }
   }
 
   /** Key unik per file: video/2026/<uuid>/nama-file.mp4 — nama asli tetap terbaca, tidak bisa ditebak. */
