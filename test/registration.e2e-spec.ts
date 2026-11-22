@@ -48,7 +48,7 @@ describe('Daftar akun & verifikasi email', () => {
   });
 
   it('validasi: password minimal 8 karakter, email valid', async () => {
-    await t.http().post('/api/auth/register').send({ name: 'X', email: email('pendek'), password: 'abc' }).expect(400);
+    await t.http().post('/api/auth/register').send({ name: 'X', email: email('pendek'), password: randomPassword().slice(0, 7) }).expect(400);
     await t.http().post('/api/auth/register').send({ name: 'X', email: 'bukan-email', password: PASSWORD }).expect(400);
   });
 });

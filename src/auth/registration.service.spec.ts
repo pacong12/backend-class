@@ -1,10 +1,12 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import * as argon2 from 'argon2';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { TooManyAttemptsException } from '../common/too-many-attempts.exception.js';
 import { RegistrationService, VERIFY_TTL_HOURS } from './registration.service.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+/** Password uji dibuat acak, tidak ditulis di repo */
+const PW = `pw-${randomBytes(12).toString('base64url')}`;
 
 function setup() {
   const tx = { emailVerificationToken: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) }, user: { updateMany: vi.fn() } };
@@ -21,11 +23,11 @@ function setup() {
 describe('RegistrationService.register', () => {
   it('email baru: akun dibuat (belum terverifikasi), password di-hash, email verifikasi 24 jam dikirim', async () => {
     const s = setup();
-    await s.service.register({ name: ' Budi ', email: ' Budi@A.com ', password: 'rahasia-123' });
+    await s.service.register({ name: ' Budi ', email: ' Budi@A.com ', password: PW });
     const data = s.prisma.user.create.mock.calls[0][0].data;
     expect(data).toMatchObject({ email: 'budi@a.com', name: 'Budi' });
     expect(data).not.toHaveProperty('emailVerifiedAt');
-    expect(await argon2.verify(data.passwordHash, 'rahasia-123')).toBe(true);
+    expect(await argon2.verify(data.passwordHash, PW)).toBe(true);
     const token = s.prisma.emailVerificationToken.create.mock.calls[0][0].data;
     expect(token.expiresAt.getTime() - Date.now()).toBeGreaterThan((VERIFY_TTL_HOURS - 0.1) * 3_600_000);
     const [to, msg] = s.mail.send.mock.calls[0];
@@ -38,7 +40,7 @@ describe('RegistrationService.register', () => {
   it('email sudah terdaftar: akun tidak diubah, pemiliknya diberi tahu (respons API tetap sama)', async () => {
     const s = setup();
     s.prisma.user.findUnique.mockResolvedValue({ name: 'Pemilik' });
-    await s.service.register({ name: 'Penyerang', email: 'budi@a.com', password: 'apa-saja-123' });
+    await s.service.register({ name: 'Penyerang', email: 'budi@a.com', password: `${PW}-lain` });
     expect(s.prisma.user.create).not.toHaveBeenCalled();
     expect(s.mail.send.mock.calls[0][1].subject).toBe('Ada yang mencoba mendaftar dengan email kamu');
     expect(s.mail.send.mock.calls[0][1].text).toContain('https://kelas.test/lupa-password');
@@ -47,7 +49,7 @@ describe('RegistrationService.register', () => {
   it('pendaftaran bersamaan dengan email sama (unique bentrok) tidak error', async () => {
     const s = setup();
     s.prisma.user.create.mockRejectedValue(Object.assign(new Error('dup'), { code: 'P2002' }));
-    await expect(s.service.register({ name: 'B', email: 'b@a.com', password: 'rahasia-123' })).resolves.toBeUndefined();
+    await expect(s.service.register({ name: 'B', email: 'b@a.com', password: PW })).resolves.toBeUndefined();
     expect(s.mail.send).not.toHaveBeenCalled();
   });
 });
