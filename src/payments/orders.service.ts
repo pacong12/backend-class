@@ -226,7 +226,7 @@ export class OrdersService {
       });
       if (claimed.count === 0) return null;
 
-      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { product: true } } } });
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { product: true, plan: true } } } });
       await tx.payment.updateMany({
         where: { orderId, status: { not: 'SUCCESS' } },
         data: { status: 'SUCCESS', paidAt: now, method: info.method, ...(info.raw ? { rawResponse: info.raw as Prisma.InputJsonValue } : {}) },
@@ -267,8 +267,20 @@ export class OrdersService {
     const appUrl = frontendUrl(this.config);
     const setPasswordUrl = isNewUser ? `${appUrl}/atur-password?token=${await this.auth.createPasswordToken(user.id, 72)}` : undefined;
     await this.mail.send(user.email, accessGranted({
-      brand: this.mail.brand, name: user.name, orderNo: order.orderNo,
-      products: order.items.map((i) => i.product.title), setPasswordUrl, loginUrl: `${appUrl}/masuk`,
+      brand: this.mail.brand,
+      name: user.name,
+      receipt: {
+        orderNo: order.orderNo,
+        items: order.items.map((i) => ({ title: i.product.title, plan: i.plan.name, price: i.unitPrice * i.qty })),
+        subtotal: order.subtotal,
+        discount: order.discount,
+        total: order.total,
+        method: info.method ?? null,
+        paidAt: order.paidAt ?? new Date(),
+        timeZone: this.config.get<string>('APP_TIMEZONE')?.trim() || 'Asia/Jakarta',
+      },
+      setPasswordUrl,
+      loginUrl: `${appUrl}/masuk`,
     }));
     return true;
   }

@@ -288,7 +288,8 @@ describe('OrdersService.handleNotification', () => {
 describe('OrdersService.fulfill', () => {
   const order = (over: Record<string, unknown> = {}) => ({
     id: 'o1', orderNo: 'INV-1', userId: null, buyerEmail: 'budi@contoh.com', buyerName: 'Budi', buyerPhone: null, couponId: null,
-    items: [{ productId: 'p1', planCode: 'standar', tier: 1, product: { title: 'Kelas AI' } }],
+    subtotal: 150000, discount: 30000, total: 120000, paidAt: new Date('2026-11-22T17:30:00Z'),
+    items: [{ productId: 'p1', planCode: 'standar', tier: 1, unitPrice: 150000, qty: 1, product: { title: 'Kelas AI' }, plan: { name: 'Standar' } }],
     ...over,
   });
 
@@ -327,7 +328,9 @@ describe('OrdersService.fulfill', () => {
     const msg = s.mail.send.mock.calls[0][1];
     expect(msg.text).toContain('https://kelas.test/atur-password?token=set-pw-token');
     expect(msg.html).toContain('https://kelas.test/atur-password?token=set-pw-token');
-    expect(msg.subject).toBe('Akses kelas: Kelas AI');
+    expect(msg.subject).toBe('Pembayaran diterima — akses kelas: Kelas AI');
+    // bukti pembayaran ikut di email yang sama
+    expect(msg.text).toMatch(/Rincian pembayaran INV-1\n- Kelas AI \(paket Standar\): Rp\s150\.000\nSubtotal: Rp\s150\.000\nDiskon: -Rp\s30\.000\nTotal dibayar: Rp\s120\.000\nMetode: QRIS\nWaktu: 23 November 2026 pukul 00\.30 WIB/);
   });
 
   it('dua pembayaran bersamaan dari email baru: hanya yang membuat akun mengirim tautan password', async () => {
