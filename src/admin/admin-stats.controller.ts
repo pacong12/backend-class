@@ -1,4 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsDate, IsOptional } from 'class-validator';
 import { Roles } from '../common/decorators.js';
@@ -11,6 +12,8 @@ export class StatsQuery {
   @IsOptional() @Type(() => Date) @IsDate() to?: Date;
 }
 
+@ApiTags('Admin · statistik')
+@ApiBearerAuth()
 @Roles('SUPERADMIN')
 @Controller('admin/stats')
 export class AdminStatsController {

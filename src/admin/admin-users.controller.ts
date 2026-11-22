@@ -1,8 +1,11 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
 import * as D from './admin-users.dto.js';
 import { AdminUsersService } from './admin-users.service.js';
 
+@ApiTags('Admin · user & enrollment')
+@ApiBearerAuth()
 @Roles('SUPERADMIN')
 @Controller('admin')
 export class AdminUsersController {

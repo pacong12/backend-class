@@ -1,7 +1,9 @@
 import { Controller, Get, Param } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { Public } from '../common/decorators.js';
 import { CatalogService } from './catalog.service.js';
 
+@ApiTags('Katalog (publik)')
 @Public()
 @Controller('catalog')
 export class CatalogController {

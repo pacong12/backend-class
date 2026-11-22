@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, Patch, Post, Req } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, type AuthUser } from '../common/decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -7,6 +8,8 @@ import { AuthService } from './auth.service.js';
 
 const meta = (req: any) => ({ ip: req.ip, userAgent: req.headers['user-agent'] });
 
+@ApiTags('Auth & akun member')
+@ApiBearerAuth()
 @Controller('auth')
 export class AuthController {
   constructor(

@@ -1,4 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
 import { paged, pageArgs } from '../common/pagination.js';
 import { mapPrismaErrors } from '../common/prisma-errors.js';
@@ -7,6 +8,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import * as D from './admin-commerce.dto.js';
 import { AuditService } from './audit.service.js';
 
+@ApiTags('Admin · order, kupon, audit')
+@ApiBearerAuth()
 @Roles('SUPERADMIN')
 @Controller('admin')
 export class AdminCommerceController {

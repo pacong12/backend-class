@@ -1,8 +1,11 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, type AuthUser } from '../common/decorators.js';
 import { ContentService } from './content.service.js';
 import { ProgressDto } from './content.dto.js';
 
+@ApiTags('Kelas member')
+@ApiBearerAuth()
 @Controller()
 export class ContentController {
   constructor(private readonly content: ContentService) {}

@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Logger, Param, ParseUUIDPipe, Post, Req, type RawBodyRequest } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { CurrentUser, Public, Roles, type AuthUser } from '../common/decorators.js';
@@ -8,6 +9,8 @@ import { CheckoutDto, QuoteDto } from './payments.dto.js';
 
 export const DOKU_NOTIFY_PATH = '/api/payments/doku/notify';
 
+@ApiTags('Checkout & pembayaran')
+@ApiBearerAuth()
 @Controller()
 export class PaymentsController {
   private readonly log = new Logger(PaymentsController.name);

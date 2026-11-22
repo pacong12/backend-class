@@ -1,4 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
 import { mapPrismaErrors as guard } from '../common/prisma-errors.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -9,6 +10,8 @@ import * as D from './admin.dto.js';
 
 const uuid = () => new ParseUUIDPipe();
 
+@ApiTags('Admin · konten')
+@ApiBearerAuth()
 @Roles('SUPERADMIN')
 @Controller('admin')
 export class AdminContentController {
