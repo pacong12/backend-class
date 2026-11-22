@@ -6,6 +6,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { AppLogger, jsonLogs } from './common/app-logger.js';
 import { noStoreByDefault } from './common/cache-control.js';
 import { requestIdMiddleware } from './common/request-context.js';
 import { ProblemDetailsFilter } from './common/problem-details.filter.js';
@@ -15,6 +16,7 @@ import { corsOrigins, parseTrustProxy } from './config/env.validation.js';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     instrument: ObserveInstrument,
+    logger: new AppLogger({ json: jsonLogs() }),
     rawBody: true, // dibutuhkan untuk verifikasi signature webhook DOKU
   });
   // Di belakang Nginx/Cloudflare: tanpa ini semua request terlihat dari IP proxy,
