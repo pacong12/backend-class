@@ -20,6 +20,10 @@ export class SetPasswordDto {
   @IsString() @MinLength(8) @MaxLength(200) newPassword: string;
 }
 
+export class DeleteAccountDto {
+  @IsString() @MaxLength(200) password: string;
+}
+
 export class ForgotPasswordDto {
   @IsEmail() @MaxLength(200) email: string;
 }

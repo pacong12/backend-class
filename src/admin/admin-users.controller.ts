@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
+import { PrivacyService } from '../privacy/privacy.service.js';
 import * as D from './admin-users.dto.js';
 import { AdminUsersService } from './admin-users.service.js';
 
@@ -9,7 +10,10 @@ import { AdminUsersService } from './admin-users.service.js';
 @Roles('SUPERADMIN')
 @Controller('admin')
 export class AdminUsersController {
-  constructor(private readonly users: AdminUsersService) {}
+  constructor(
+    private readonly users: AdminUsersService,
+    private readonly privacy: PrivacyService,
+  ) {}
 
   /** Daftar user dengan pencarian (email/nama), filter role & status, paginasi */
   @Get('users')
@@ -50,6 +54,13 @@ export class AdminUsersController {
   }
 
   /** Daftar akses kelas (filter produk, user, status) */
+  /** Hapus data pribadi user atas permintaannya (UU PDP). Catatan transaksi tetap ada tanpa identitas. Tidak bisa dibatalkan */
+  @HttpCode(200)
+  @Post('users/:id/anonymize')
+  anonymize(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.privacy.anonymize(id, { actorId: u.id, by: 'admin' });
+  }
+
   @Get('enrollments')
   enrollments(@Query() q: D.ListEnrollmentsQuery) {
     return this.users.listEnrollments(q);

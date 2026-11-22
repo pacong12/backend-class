@@ -47,3 +47,11 @@ export function passwordReset(p: { brand: string; name: string; url: string; hou
     html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Klik tombol di bawah untuk membuat password baru.</p>${button(p.url, 'Buat password baru')}<p>Tautan berlaku ${p.hours} jam. Abaikan email ini bila kamu tidak memintanya.</p>`),
   };
 }
+
+export function accountDeleted(p: { brand: string; name: string }): MailMessage {
+  return {
+    subject: 'Akun kamu sudah dihapus',
+    text: `Halo ${p.name},\n\nSesuai permintaan, akun kamu beserta data pribadinya sudah dihapus. Catatan transaksi tetap disimpan tanpa identitas untuk keperluan pembukuan.\n\nBila kamu tidak merasa memintanya, segera hubungi kami.\n\n${p.brand}`,
+    html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Sesuai permintaan, akun kamu beserta data pribadinya sudah dihapus. Catatan transaksi tetap disimpan tanpa identitas untuk keperluan pembukuan.</p><p>Bila kamu tidak merasa memintanya, segera hubungi kami.</p>`),
+  };
+}

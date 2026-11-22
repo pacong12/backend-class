@@ -3,7 +3,8 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, type AuthUser } from '../common/decorators.js';
 import type { Request, Response } from 'express';
-import { ChangePasswordDto, ForgotPasswordDto, LoginDto, RefreshDto, SetPasswordDto, UpdateProfileDto } from './auth.dto.js';
+import { ChangePasswordDto, DeleteAccountDto, ForgotPasswordDto, LoginDto, RefreshDto, SetPasswordDto, UpdateProfileDto } from './auth.dto.js';
+import { PrivacyService } from '../privacy/privacy.service.js';
 import { AccountService } from './account.service.js';
 import { AuthService } from './auth.service.js';
 import { clearRefreshCookie, readRefreshToken, setRefreshCookie } from './refresh-cookie.js';
@@ -24,6 +25,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly account: AccountService,
+    private readonly privacy: PrivacyService,
   ) {}
 
   /** Login → `{ accessToken, expiresIn }`; refresh token dipasang sebagai cookie httpOnly (pakai `credentials: 'include'`) */
@@ -102,5 +104,23 @@ export class AuthController {
   @Get('me/orders')
   myOrders(@CurrentUser() user: AuthUser) {
     return this.account.orders(user);
+  }
+
+  /** Unduh salinan seluruh data pribadi (UU PDP): profil, akses, order, progres, perangkat login */
+  @Get('me/data')
+  exportData(@CurrentUser() user: AuthUser) {
+    return this.privacy.exportData(user.id);
+  }
+
+  /**
+   * Hapus akun sendiri (UU PDP), konfirmasi dengan password. Data pribadi dihapus; catatan transaksi
+   * tetap ada tanpa identitas. Tidak bisa dibatalkan.
+   */
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(204)
+  @Post('me/delete')
+  async deleteAccount(@CurrentUser() user: AuthUser, @Body() dto: DeleteAccountDto, @Res({ passthrough: true }) res: Response) {
+    await this.privacy.deleteOwnAccount(user.id, dto.password);
+    clearRefreshCookie(res);
   }
 }

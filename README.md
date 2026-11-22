@@ -90,6 +90,16 @@ Mengikuti RFC 9110 (status HTTP) dan RFC 9457 (format error). Semua error berben
 `private, no-store`. Endpoint baru otomatis `no-store`; izinkan caching hanya dengan `@CacheControl(...)`
 untuk data publik yang sama bagi semua orang.
 
+## Data pribadi (UU PDP)
+
+- `GET /api/auth/me/data` — salinan seluruh data pribadi pembeli (JSON)
+- `POST /api/auth/me/delete` `{ password }` — pembeli menghapus akunnya sendiri
+- `POST /api/admin/users/:id/anonymize` — admin menghapus atas permintaan pembeli
+
+Penghapusan = anonimisasi: email, nama, HP, sesi, progres, akses, dan data pembeli di catatan DOKU
+dihapus; catatan transaksi (nomor order, nominal, metode, tanggal) tetap ada tanpa identitas untuk
+pembukuan. Lama penyimpanan catatan transaksi sebaiknya dikonsultasikan dengan ahli hukum/akuntan.
+
 ## Role
 
 - **USER** — pembeli/member: hanya kelas yang dibeli, sesuai tier paket.
