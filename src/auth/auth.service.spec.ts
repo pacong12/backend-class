@@ -8,9 +8,9 @@ const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 function setup() {
   const prisma = {
     user: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
-    session: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
-    passwordResetToken: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), count: vi.fn().mockResolvedValue(0) },
-    $transaction: vi.fn(async (ops: unknown[]) => ops),
+    session: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), deleteMany: vi.fn() },
+    passwordResetToken: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), deleteMany: vi.fn(), count: vi.fn().mockResolvedValue(0) },
+    $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(prisma) : arg)),
   };
   const jwt = { signAsync: vi.fn().mockResolvedValue('access.jwt') };
   const config = { get: vi.fn((k: string) => (k === 'FRONTEND_URL' ? 'https://kelas.test, https://admin.kelas.test' : undefined)) };
@@ -87,7 +87,7 @@ describe('AuthService', () => {
       const res = await service.refresh('rt-lama', {});
 
       expect(prisma.session.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { refreshTokenHash: sha256('rt-lama') } }));
-      expect(prisma.session.update).toHaveBeenCalledWith({ where: { id: 's1' }, data: { revokedAt: expect.any(Date) } });
+      expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { id: 's1', revokedAt: null }, data: { revokedAt: expect.any(Date) } });
       expect(prisma.session.create).toHaveBeenCalledOnce();
       expect(res.refreshToken).not.toBe('rt-lama');
     });
@@ -112,7 +112,7 @@ describe('AuthService', () => {
 
       const newHash = prisma.user.update.mock.calls[0][0].data.passwordHash;
       expect(await argon2.verify(newHash, 'password-baru')).toBe(true);
-      expect(prisma.passwordResetToken.update).toHaveBeenCalledWith({ where: { id: 't1' }, data: { usedAt: expect.any(Date) } });
+      expect(prisma.passwordResetToken.updateMany).toHaveBeenCalledWith({ where: { id: 't1', usedAt: null }, data: { usedAt: expect.any(Date) } });
       expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { userId: 'u1', revokedAt: null }, data: { revokedAt: expect.any(Date) } });
     });
   });
@@ -195,5 +195,40 @@ describe('AuthService', () => {
       const since = prisma.passwordResetToken.count.mock.calls[0][0].where.createdAt.gt.getTime();
       expect(Math.abs(Date.now() - 60_000 - since)).toBeLessThan(1000);
     });
+  });
+
+  describe('request bersamaan', () => {
+    it('refresh: bila request lain sudah memakai token ini lebih dulu, ditolak tanpa sesi baru', async () => {
+      const { service, prisma } = setup();
+      prisma.session.findUnique.mockResolvedValue({ id: 's1', userId: 'u1', revokedAt: null, expiresAt: new Date(Date.now() + 60_000), user: { isActive: true, role: 'USER' } });
+      prisma.session.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.refresh('rt', {})).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it('atur password: tautan yang sudah diklaim request lain ditolak, password tidak diganti', async () => {
+      const { service, prisma } = setup();
+      prisma.passwordResetToken.findUnique.mockResolvedValue({ id: 't1', userId: 'u1', usedAt: null, expiresAt: new Date(Date.now() + 60_000) });
+      prisma.passwordResetToken.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.setPasswordWithToken('tok', 'password-baru')).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.session.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  it('login email tak terdaftar butuh waktu setara password salah (tidak membocorkan email terdaftar)', async () => {
+    const { service, prisma } = setup();
+    const known = { id: 'u1', role: 'USER', isActive: true, passwordHash: hash };
+    const time = async (user: unknown) => {
+      prisma.user.findUnique.mockResolvedValue(user);
+      const t = performance.now();
+      await service.login('a@a.com', 'salah', {}).catch(() => undefined);
+      return performance.now() - t;
+    };
+    await time(null); // pemanasan: hash pembanding dibuat sekali
+    let unknown = 0, wrong = 0;
+    for (let i = 0; i < 3; i++) { unknown += await time(null); wrong += await time(known); }
+    // Tanpa perbaikan, email tak terdaftar ~0 ms (tanpa argon2) vs puluhan ms
+    expect(unknown).toBeGreaterThan(wrong * 0.5);
   });
 });

@@ -23,7 +23,7 @@ describe('validateEnv', () => {
     ['JWT secret terlalu pendek', { ...base, JWT_ACCESS_SECRET: 'rahasia' }, 'JWT_ACCESS_SECRET'],
     ['REFRESH_TTL_DAYS bukan angka', { ...base, REFRESH_TTL_DAYS: '30d' }, 'REFRESH_TTL_DAYS'],
     ['PORT tidak valid', { ...base, PORT: 'abc' }, 'PORT'],
-    ['DOKU_BASE_URL bukan https', { ...base, DOKU_BASE_URL: 'http://api.doku.com' }, 'DOKU_BASE_URL'],
+    ['DOKU_BASE_URL bukan URL', { ...base, DOKU_BASE_URL: 'api.doku.com' }, 'DOKU_BASE_URL'],
     ['FRONTEND_URL berisi URL rusak', { ...base, FRONTEND_URL: 'https://ok.id,bukan url' }, 'bukan url'],
     ['MAIL_FROM bukan email', { ...base, MAIL_FROM: 'Brand Anda' }, 'MAIL_FROM'],
     ['APP_TIMEZONE tidak dikenal', { ...base, APP_TIMEZONE: 'Jakarta' }, 'APP_TIMEZONE'],
@@ -37,6 +37,7 @@ describe('validateEnv', () => {
     ['APP_URL http', { APP_URL: 'http://api.kelas.id' }, 'APP_URL'],
     ['tanpa kredensial DOKU', { DOKU_SECRET_KEY: '' }, 'DOKU_CLIENT_ID dan DOKU_SECRET_KEY'],
     ['DOKU masih sandbox', { DOKU_BASE_URL: 'https://api-sandbox.doku.com' }, 'sandbox'],
+    ['DOKU_BASE_URL http', { DOKU_BASE_URL: 'http://api.doku.com' }, 'DOKU_BASE_URL harus URL https'],
     ['tanpa API key Resend', { RESEND_API_KEY: '' }, 'RESEND_API_KEY'],
     ['tanpa R2', { R2_ACCOUNT_ID: '', R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', R2_BUCKET: '' }, 'R2 wajib'],
   ])('produksi: menolak %s', (_, over, msg) => {
@@ -45,6 +46,10 @@ describe('validateEnv', () => {
 
   it('melaporkan semua masalah sekaligus', () => {
     expect(() => validateEnv({})).toThrow(/DATABASE_URL[\s\S]*JWT_ACCESS_SECRET/);
+  });
+
+  it('development: DOKU_BASE_URL http diizinkan (server tiruan lokal)', () => {
+    expect(() => validateEnv({ ...base, DOKU_BASE_URL: 'http://127.0.0.1:3999' })).not.toThrow();
   });
 
   it('spasi di sekitar nilai tidak dianggap salah', () => {

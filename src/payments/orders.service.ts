@@ -130,10 +130,15 @@ export class OrdersService {
       !c || !c.isActive ||
       (c.productId && c.productId !== productId) ||
       (c.validFrom && c.validFrom > now) ||
-      (c.validUntil && c.validUntil < now) ||
-      (c.maxUses !== null && c.usedCount >= c.maxUses)
+      (c.validUntil && c.validUntil < now)
     ) {
       throw new BadRequestException('Kupon tidak berlaku.');
+    }
+    if (c.maxUses !== null) {
+      // usedCount baru bertambah saat lunas; order yang masih menunggu bayar ikut dihitung
+      // supaya kuota tidak terlampaui oleh banyak checkout yang belum dibayar
+      const reserved = await this.prisma.order.count({ where: { couponId: c.id, status: 'PENDING', expiresAt: { gt: now } } });
+      if (c.usedCount + reserved >= c.maxUses) throw new BadRequestException('Kuota kupon sudah habis.');
     }
     return c;
   }
@@ -147,12 +152,16 @@ export class OrdersService {
 
   // ───────── Notifikasi DOKU ─────────
   async handleNotification(eventKey: string, payload: any, signatureValid: boolean) {
-    // Catat semua notifikasi; unique (provider, eventKey) membuat notifikasi ganda diabaikan
+    // Catat semua notifikasi; unique (provider, eventKey) mendeteksi notifikasi ganda
     try {
       await this.prisma.paymentWebhookEvent.create({ data: { provider: 'DOKU', eventKey, payload, signatureValid } });
     } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return { duplicate: true };
-      throw e;
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+      // Sudah pernah tercatat. Bila percobaan sebelumnya gagal di tengah proses (processedAt kosong),
+      // proses ulang — kalau dibuang sebagai duplikat, pembayaran sah tidak pernah memberi akses.
+      // Aman diulang: fulfill() hanya mengklaim order sekali.
+      const prev = await this.prisma.paymentWebhookEvent.findUnique({ where: { provider_eventKey: { provider: 'DOKU', eventKey } } });
+      if (prev?.processedAt || !prev?.signatureValid) return { duplicate: true };
     }
     if (!signatureValid) return { ignored: 'signature' };
 
@@ -224,12 +233,18 @@ export class OrdersService {
       });
 
       let user = await tx.user.findUnique({ where: { email: order.buyerEmail } });
-      const isNewUser = !user;
+      let isNewUser = false;
       if (!user) {
-        // Password acak yang tidak diketahui siapa pun; pembeli mengatur sendiri lewat tautan email
-        user = await tx.user.create({
-          data: { email: order.buyerEmail, name: order.buyerName, phone: order.buyerPhone, passwordHash: await argon2.hash(randomBytes(32).toString('hex')) },
+        // Password acak yang tidak diketahui siapa pun; pembeli mengatur sendiri lewat tautan email.
+        // upsert (INSERT … ON CONFLICT) supaya dua pembayaran bersamaan dari email baru tidak bentrok;
+        // hanya yang benar-benar membuat akun (hash-nya tersimpan) yang mengirim tautan atur password.
+        const passwordHash = await argon2.hash(randomBytes(32).toString('hex'));
+        user = await tx.user.upsert({
+          where: { email: order.buyerEmail },
+          create: { email: order.buyerEmail, name: order.buyerName, phone: order.buyerPhone, passwordHash },
+          update: {},
         });
+        isNewUser = user.passwordHash === passwordHash;
       }
       if (!order.userId) await tx.order.update({ where: { id: orderId }, data: { userId: user.id } });
 

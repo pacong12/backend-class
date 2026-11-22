@@ -10,6 +10,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 const DAY = 86_400_000;
+/** Hash pembanding untuk email yang tidak terdaftar (lihat login). */
+let dummyHash: Promise<string> | undefined;
 
 @Injectable()
 export class AuthService {
@@ -26,8 +28,11 @@ export class AuthService {
 
   async login(email: string, password: string, meta: { ip?: string; userAgent?: string }) {
     const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-    // Pesan sama untuk email tak dikenal / password salah / akun nonaktif
-    if (!user || !user.isActive || !(await argon2.verify(user.passwordHash, password))) {
+    // Email tak terdaftar tetap menjalankan argon2.verify, supaya waktu respons tidak membocorkan
+    // email mana yang terdaftar. Pesan juga sama untuk semua kasus.
+    const hash = user?.passwordHash ?? (await (dummyHash ??= argon2.hash(randomBytes(16).toString('hex'))));
+    const valid = await argon2.verify(hash, password);
+    if (!user || !user.isActive || !valid) {
       throw new UnauthorizedException('Email atau password belum cocok.');
     }
     await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
@@ -42,8 +47,10 @@ export class AuthService {
     if (!session || session.revokedAt || session.expiresAt < new Date() || !session.user.isActive) {
       throw new UnauthorizedException('Sesi sudah habis.');
     }
-    // Rotasi: token lama dicabut, token baru diterbitkan
-    await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+    // Rotasi: token lama dicabut, token baru diterbitkan. Klaim bersyarat (revokedAt masih null):
+    // bila token yang sama dipakai bersamaan, hanya satu request yang mendapat sesi baru.
+    const claimed = await this.prisma.session.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    if (claimed.count === 0) throw new UnauthorizedException('Sesi sudah habis.');
     return this.issueTokens(session.userId, session.user.role, meta);
   }
 
@@ -99,11 +106,14 @@ export class AuthService {
     if (!rec || rec.usedAt || rec.expiresAt < new Date()) {
       throw new BadRequestException('Tautan tidak valid atau sudah kedaluwarsa.');
     }
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: rec.userId }, data: { passwordHash: await this.hashPassword(newPassword) } }),
-      this.prisma.passwordResetToken.update({ where: { id: rec.id }, data: { usedAt: new Date() } }),
-      this.prisma.session.updateMany({ where: { userId: rec.userId, revokedAt: null }, data: { revokedAt: new Date() } }),
-    ]);
+    const passwordHash = await this.hashPassword(newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      // Klaim bersyarat: tautan yang diklik bersamaan hanya berhasil sekali
+      const claimed = await tx.passwordResetToken.updateMany({ where: { id: rec.id, usedAt: null }, data: { usedAt: new Date() } });
+      if (claimed.count === 0) throw new BadRequestException('Tautan tidak valid atau sudah kedaluwarsa.');
+      await tx.user.update({ where: { id: rec.userId }, data: { passwordHash } });
+      await tx.session.updateMany({ where: { userId: rec.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    });
   }
 
   private async issueTokens(userId: string, role: string, meta: { ip?: string; userAgent?: string }) {

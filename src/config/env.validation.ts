@@ -18,7 +18,9 @@ export function validateEnv(env: Record<string, unknown>) {
   if (get('JWT_ACCESS_SECRET').length < 32) errors.push('JWT_ACCESS_SECRET minimal 32 karakter (buat dengan: openssl rand -hex 32)');
   if (get('REFRESH_TTL_DAYS') && !/^[1-9]\d*$/.test(get('REFRESH_TTL_DAYS'))) errors.push('REFRESH_TTL_DAYS harus bilangan bulat positif');
   if (get('PORT') && !/^\d{2,5}$/.test(get('PORT'))) errors.push('PORT tidak valid');
-  if (get('DOKU_BASE_URL') && !isUrl(get('DOKU_BASE_URL'), true)) errors.push('DOKU_BASE_URL harus URL https');
+  // https wajib di produksi; di development boleh http (mis. server DOKU tiruan untuk uji lokal)
+  const prod = get('NODE_ENV') === 'production';
+  if (get('DOKU_BASE_URL') && !isUrl(get('DOKU_BASE_URL'), prod)) errors.push(prod ? 'DOKU_BASE_URL harus URL https' : 'DOKU_BASE_URL harus URL yang valid');
   for (const k of ['APP_URL', 'CHECKOUT_RETURN_URL', 'R2_ENDPOINT']) if (get(k) && !isUrl(get(k))) errors.push(`${k} harus URL yang valid`);
   for (const origin of get('FRONTEND_URL').split(',').map((s) => s.trim()).filter(Boolean)) {
     if (!isUrl(origin)) errors.push(`FRONTEND_URL berisi URL tidak valid: ${origin}`);
