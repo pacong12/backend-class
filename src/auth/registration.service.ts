@@ -10,6 +10,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 export const VERIFY_TTL_HOURS = 24;
+/** Akun daftar-sendiri yang tidak diverifikasi selama ini (dan tanpa transaksi) dihapus. */
+export const UNVERIFIED_RETENTION_DAYS = 7;
 const RESEND_COOLDOWN_MS = 60_000;
 
 /**
@@ -64,6 +66,25 @@ export class RegistrationService {
       if (claimed.count === 0) throw new BadRequestException('Tautan verifikasi tidak valid atau sudah kedaluwarsa.');
       await tx.user.updateMany({ where: { id: rec.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } });
     });
+  }
+
+  /**
+   * Hapus akun daftar-sendiri yang tidak pernah diverifikasi dalam 7 hari dan tidak punya order/akses,
+   * supaya email orang lain tidak bisa "dikuasai" lewat pendaftaran palsu. Hanya akun yang pernah
+   * menerima email verifikasi (penanda daftar sendiri) — akun dari pembelian atau admin tidak tersentuh.
+   */
+  async removeStaleUnverified() {
+    const r = await this.prisma.user.deleteMany({
+      where: {
+        role: 'USER',
+        emailVerifiedAt: null,
+        createdAt: { lt: new Date(Date.now() - UNVERIFIED_RETENTION_DAYS * 86_400_000) },
+        emailVerifications: { some: {} },
+        orders: { none: {} },
+        enrollments: { none: {} },
+      },
+    });
+    return r.count;
   }
 
   private async sendVerification(userId: string, email: string, name: string) {

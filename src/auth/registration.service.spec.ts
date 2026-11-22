@@ -9,7 +9,7 @@ const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 function setup() {
   const tx = { emailVerificationToken: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) }, user: { updateMany: vi.fn() } };
   const prisma = {
-    user: { findUnique: vi.fn().mockResolvedValue(null), findUniqueOrThrow: vi.fn(), create: vi.fn(async ({ data }: any) => ({ id: 'u1', ...data })) },
+    user: { findUnique: vi.fn().mockResolvedValue(null), findUniqueOrThrow: vi.fn(), create: vi.fn(async ({ data }: any) => ({ id: 'u1', ...data })), deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
     emailVerificationToken: { findUnique: vi.fn(), findFirst: vi.fn().mockResolvedValue(null), deleteMany: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(tx) : arg)),
   };
@@ -95,5 +95,15 @@ describe('RegistrationService.resend', () => {
     await s.service.resend('u1');
     expect(s.prisma.emailVerificationToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1', usedAt: null } });
     expect(s.mail.send).toHaveBeenCalledOnce();
+  });
+});
+
+describe('RegistrationService.removeStaleUnverified', () => {
+  it('hanya akun daftar-sendiri USER, belum terverifikasi > 7 hari, tanpa order & akses', async () => {
+    const s = setup();
+    await expect(s.service.removeStaleUnverified()).resolves.toBe(2);
+    const where = s.prisma.user.deleteMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ role: 'USER', emailVerifiedAt: null, emailVerifications: { some: {} }, orders: { none: {} }, enrollments: { none: {} } });
+    expect(Math.abs(where.createdAt.lt.getTime() - (Date.now() - 7 * 86_400_000))).toBeLessThan(1000);
   });
 });
