@@ -1,14 +1,33 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SIGNABLE_PROVIDERS, StorageService } from '../storage/storage.service.js';
 import { AccessService } from './access.service.js';
+
+/** Umur signed URL: video cukup untuk satu sesi menonton, unduhan & gambar lebih pendek. */
+export const URL_TTL = { video: 4 * 3600, image: 3600, download: 600 } as const;
+
+type MediaRow = { kind: string; provider: string; ref: string; durationSec?: number | null };
 
 @Injectable()
 export class ContentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
+    private readonly storage: StorageService,
   ) {}
+
+  /**
+   * Bentuk media untuk member. File di R2 → signed URL (key asli tidak pernah dikirim).
+   * Provider lain (Bunny/Vimeo/Cloudflare Stream) memakai id embed yang memang untuk pemutar.
+   */
+  private async mediaView(asset: MediaRow | null, ttlSec: number) {
+    if (!asset) return null;
+    const base = { kind: asset.kind, provider: asset.provider, durationSec: asset.durationSec ?? null };
+    if (!(SIGNABLE_PROVIDERS as readonly string[]).includes(asset.provider)) return { ...base, ref: asset.ref };
+    const signed = await this.storage.readUrl(asset.ref, ttlSec);
+    return { ...base, url: signed.url, expiresAt: signed.expiresAt };
+  }
 
   // ───────── Kelas ─────────
   async listCourses(user: AuthUser) {
@@ -121,9 +140,10 @@ export class ContentService {
         progress: { where: { userId: user.id }, select: { completedAt: true, lastPositionSec: true } },
       },
     });
-    const { progress, checklist, moduleId: _m, videoAssetId: _v, unlockAfterLessonId: _u, ...rest } = lesson;
+    const { progress, checklist, videoAsset, moduleId: _m, videoAssetId: _v, unlockAfterLessonId: _u, ...rest } = lesson;
     return {
       ...rest,
+      video: await this.mediaView(videoAsset, URL_TTL.video),
       checklist: checklist.map((c) => ({ id: c.id, label: c.label, done: c.progress.length > 0 })),
       completed: !!progress[0]?.completedAt,
       lastPositionSec: progress[0]?.lastPositionSec ?? 0,
@@ -178,14 +198,37 @@ export class ContentService {
 
   async listStyleSheets(user: AuthUser, slug: string) {
     const { product, access } = await this.access.requireProduct(user, slug);
-    return this.prisma.styleSheet.findMany({
+    const sheets = await this.prisma.styleSheet.findMany({
       where: { productId: product.id, ...(access.isAdmin ? {} : { isPublished: true }) },
       orderBy: { position: 'asc' },
       select: {
         id: true, title: true, description: true,
-        entries: { orderBy: { position: 'asc' }, select: { id: true, name: true, promptText: true, settings: true, tags: true, previewAsset: { select: { provider: true, ref: true } } } },
+        entries: { orderBy: { position: 'asc' }, select: { id: true, name: true, promptText: true, settings: true, tags: true, previewAsset: { select: { kind: true, provider: true, ref: true } } } },
       },
     });
+    return Promise.all(sheets.map(async (sheet) => ({
+      ...sheet,
+      entries: await Promise.all(sheet.entries.map(async ({ previewAsset, ...e }) => ({ ...e, preview: await this.mediaView(previewAsset, URL_TTL.image) }))),
+    })));
+  }
+
+  /** Link unduhan berumur pendek, setelah akses & tier dicek. */
+  async downloadLink(user: AuthUser, downloadId: string) {
+    const d = await this.prisma.download.findUnique({
+      where: { id: downloadId },
+      include: { asset: true, group: { include: { product: { select: { isPublished: true } } } } },
+    });
+    const admin = user.role === 'SUPERADMIN';
+    if (!d || (!admin && (!d.isPublished || !d.group.product.isPublished))) throw new NotFoundException('File tidak ditemukan.');
+    const access = await this.access.resolve(user, d.group.productId);
+    if (!access) throw new ForbiddenException('Kamu belum punya akses ke kelas ini.');
+    if (access.tier < d.minTier) throw new ForbiddenException('File ini tersedia di paket yang lebih tinggi.');
+    if (!(SIGNABLE_PROVIDERS as readonly string[]).includes(d.asset.provider)) {
+      throw new BadRequestException('File ini tidak tersimpan di penyimpanan yang bisa diunduh.');
+    }
+    const filename = d.asset.filename || d.asset.ref.split('/').pop() || 'file';
+    const signed = await this.storage.readUrl(d.asset.ref, URL_TTL.download, filename);
+    return { url: signed.url, expiresAt: signed.expiresAt, filename };
   }
 
   async listChecklist(user: AuthUser, slug: string) {

@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { ROLES_KEY } from '../common/decorators.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { AdminContentController } from './admin-content.controller.js';
@@ -28,7 +28,11 @@ function setup() {
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   };
   const audit = { log: vi.fn().mockResolvedValue({}) };
-  return { ctrl: new AdminContentController(prisma as any, audit as any), prisma, audit };
+  const storage = {
+    uploadUrl: vi.fn(async (key: string) => ({ url: `https://r2.test/put/${key}`, expiresAt: new Date() })),
+    readUrl: vi.fn(async (key: string) => ({ url: `https://r2.test/get/${key}`, expiresAt: new Date() })),
+  };
+  return { ctrl: new AdminContentController(prisma as any, audit as any, storage as any), prisma, audit, storage };
 }
 
 describe('AdminContentController', () => {
@@ -239,6 +243,42 @@ describe('AdminContentController', () => {
       const s = withLessons({});
       await s.ctrl.updateLesson(admin, 'a', { unlockAfterLessonId: null });
       expect(s.prisma.lesson.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: { unlockAfterLessonId: null } });
+    });
+  });
+
+  describe('upload media ke R2', () => {
+    it('membuat media R2 dengan key unik dan URL upload ber-Content-Type', async () => {
+      const { ctrl, prisma, storage, audit } = setup();
+      const res: any = await ctrl.requestUpload(admin, { kind: 'VIDEO' as any, filename: 'Intro Kelas.mp4', mimeType: 'Video/MP4', sizeBytes: 1048576 });
+      const key = storage.uploadUrl.mock.calls[0][0];
+      expect(key).toMatch(/^video\/\d{4}\/[0-9a-f-]{36}\/Intro-Kelas\.mp4$/);
+      expect(storage.uploadUrl).toHaveBeenCalledWith(key, 'video/mp4');
+      expect(prisma.mediaAsset.create.mock.calls[0][0].data).toMatchObject({ kind: 'VIDEO', provider: 'R2', ref: key, filename: 'Intro Kelas.mp4', mimeType: 'video/mp4' });
+      expect(res.upload).toMatchObject({ method: 'PUT', url: `https://r2.test/put/${key}`, headers: { 'Content-Type': 'video/mp4' } });
+      expect(res.asset.sizeBytes).toBe(1048576);
+      expect(audit.log).toHaveBeenCalledWith('a1', 'media.upload', 'MediaAsset', 'new-id', expect.objectContaining({ key }));
+    });
+
+    it.each([
+      ['VIDEO', 'application/zip'],
+      ['IMAGE', 'video/mp4'],
+    ])('%s dengan tipe %s ditolak sebelum apa pun dibuat', async (kind, mimeType) => {
+      const { ctrl, prisma, storage } = setup();
+      await expect(ctrl.requestUpload(admin, { kind: kind as any, filename: 'x', mimeType, sizeBytes: 1 })).rejects.toBeInstanceOf(BadRequestException);
+      expect(storage.uploadUrl).not.toHaveBeenCalled();
+      expect(prisma.mediaAsset.create).not.toHaveBeenCalled();
+    });
+
+    it('FILE boleh tipe apa pun', async () => {
+      const { ctrl } = setup();
+      await expect(ctrl.requestUpload(admin, { kind: 'FILE' as any, filename: 'preset.zip', mimeType: 'application/zip', sizeBytes: 10 })).resolves.toBeDefined();
+    });
+
+    it('pratinjau admin: R2 → signed URL; provider lain → ref', async () => {
+      const { ctrl, prisma } = setup();
+      prisma.mediaAsset.findUnique.mockResolvedValueOnce({ provider: 'R2', ref: 'image/2026/x/a.png' }).mockResolvedValueOnce({ provider: 'BUNNY', ref: 'b-1' });
+      await expect(ctrl.mediaUrl('m1')).resolves.toMatchObject({ provider: 'R2', url: 'https://r2.test/get/image/2026/x/a.png' });
+      await expect(ctrl.mediaUrl('m2')).resolves.toEqual({ provider: 'BUNNY', ref: 'b-1' });
     });
   });
 });

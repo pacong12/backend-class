@@ -3,6 +3,7 @@ import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
 import { mapPrismaErrors as guard } from '../common/prisma-errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SIGNABLE_PROVIDERS, StorageService } from '../storage/storage.service.js';
 import { AuditService } from './audit.service.js';
 import * as D from './admin.dto.js';
 
@@ -14,6 +15,7 @@ export class AdminContentController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   private async done<T extends { id: string }>(u: AuthUser, action: string, type: string, row: T) {
@@ -178,6 +180,37 @@ export class AdminContentController {
     const row = await this.prisma.mediaAsset.create({ data: dto });
     await this.audit.log(u.id, 'media.create', 'MediaAsset', row.id);
     return { ...row, sizeBytes: row.sizeBytes === null ? null : Number(row.sizeBytes) };
+  }
+
+  /**
+   * Langkah 1 upload: membuat data media + URL upload R2 (berlaku 15 menit).
+   * Langkah 2: browser mengirim file dengan HTTP PUT ke `uploadUrl` dan header Content-Type yang sama.
+   * File tidak melewati server ini, jadi video besar tidak membebani API.
+   */
+  @Post('media/upload-url')
+  async requestUpload(@CurrentUser() u: AuthUser, @Body() dto: D.RequestUploadDto) {
+    const mime = dto.mimeType.toLowerCase();
+    if (dto.kind === 'VIDEO' && !mime.startsWith('video/')) throw new BadRequestException('Media VIDEO harus bertipe video/*.');
+    if (dto.kind === 'IMAGE' && !mime.startsWith('image/')) throw new BadRequestException('Media IMAGE harus bertipe image/*.');
+    const key = StorageService.buildKey(dto.kind, dto.filename);
+    const upload = await this.storage.uploadUrl(key, mime);
+    const row = await this.prisma.mediaAsset.create({
+      data: { kind: dto.kind, provider: 'R2', ref: key, filename: dto.filename, mimeType: mime, sizeBytes: dto.sizeBytes, durationSec: dto.durationSec },
+    });
+    await this.audit.log(u.id, 'media.upload', 'MediaAsset', row.id, { key, sizeBytes: dto.sizeBytes });
+    return {
+      asset: { ...row, sizeBytes: row.sizeBytes === null ? null : Number(row.sizeBytes) },
+      upload: { method: 'PUT', url: upload.url, headers: { 'Content-Type': mime }, expiresAt: upload.expiresAt },
+    };
+  }
+
+  /** Pratinjau file untuk admin (URL berlaku 1 jam). */
+  @Get('media/:id/url')
+  async mediaUrl(@Param('id', uuid()) id: string) {
+    const row = await this.prisma.mediaAsset.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('Media tidak ditemukan.');
+    if (!(SIGNABLE_PROVIDERS as readonly string[]).includes(row.provider)) return { provider: row.provider, ref: row.ref };
+    return { provider: row.provider, ...(await this.storage.readUrl(row.ref, 3600)) };
   }
 
   @Delete('media/:id')

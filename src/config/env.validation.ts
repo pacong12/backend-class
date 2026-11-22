@@ -28,12 +28,19 @@ export function validateEnv(env: Record<string, unknown>) {
     errors.push('MAIL_FROM harus alamat email, mis. "Nama <kelas@domain.com>"');
   }
 
+  const r2 = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'];
+  const r2Filled = r2.filter((k) => get(k));
+  if (r2Filled.length && r2Filled.length < r2.length) {
+    errors.push(`Konfigurasi R2 belum lengkap, kurang: ${r2.filter((k) => !get(k)).join(', ')}`);
+  }
+
   if (get('NODE_ENV') === 'production') {
     if (!get('FRONTEND_URL')) errors.push('FRONTEND_URL wajib di produksi (dipakai untuk CORS)');
     if (!isUrl(get('APP_URL'), true)) errors.push('APP_URL wajib URL https di produksi (dipakai untuk notifikasi DOKU)');
     if (!get('DOKU_CLIENT_ID') || !get('DOKU_SECRET_KEY')) errors.push('DOKU_CLIENT_ID dan DOKU_SECRET_KEY wajib di produksi');
     if (get('DOKU_BASE_URL').includes('sandbox')) errors.push('DOKU_BASE_URL masih sandbox di produksi');
     if (!get('RESEND_API_KEY') || !get('MAIL_FROM')) errors.push('RESEND_API_KEY dan MAIL_FROM wajib di produksi (email akses pembeli)');
+    if (!r2Filled.length) errors.push('Konfigurasi R2 wajib di produksi (video & unduhan)');
   }
 
   if (errors.length) throw new Error(`Konfigurasi .env tidak valid:\n  - ${errors.join('\n  - ')}`);

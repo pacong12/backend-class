@@ -1,7 +1,7 @@
 import { OmitType, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsDefined, IsEnum, IsInt, IsOptional, IsString, IsUUID, IsUrl, Matches, MaxLength, Min, ValidateIf, ValidateNested,
+  ArrayMaxSize, IsArray, IsBoolean, IsDefined, IsEnum, IsInt, IsOptional, IsString, IsUUID, IsUrl, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -88,6 +88,18 @@ export class CreateMediaDto {
   @IsOptional() @IsString() filename?: string;
   @IsOptional() @IsString() mimeType?: string;
   @IsOptional() @IsInt() @Min(0) sizeBytes?: number;
+  @IsOptional() @IsInt() @Min(0) durationSec?: number;
+}
+
+/** R2: satu PUT maksimal 5 GiB. */
+export const MAX_UPLOAD_BYTES = 5 * 1024 ** 3;
+
+export class RequestUploadDto {
+  @IsEnum(MediaKindDto) kind: MediaKindDto;
+  @IsString() @MaxLength(200) filename: string;
+  /** VIDEO harus video/*, IMAGE harus image/* */
+  @Matches(/^[a-z]+\/[a-z0-9.+-]+$/i) mimeType: string;
+  @IsInt() @Min(1) @Max(MAX_UPLOAD_BYTES) sizeBytes: number;
   @IsOptional() @IsInt() @Min(0) durationSec?: number;
 }
 

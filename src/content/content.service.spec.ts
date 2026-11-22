@@ -15,13 +15,15 @@ function setup() {
   const prisma = {
     lesson: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), count: vi.fn().mockResolvedValue(0) },
     product: { findMany: vi.fn() },
+    download: { findUnique: vi.fn() },
     lessonProgress: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), count: vi.fn().mockResolvedValue(0) },
     module: { findMany: vi.fn() },
     checklistItem: { findUnique: vi.fn() },
     checklistProgress: { findUnique: vi.fn(), create: vi.fn(), delete: vi.fn() },
   };
   const access = { resolve: vi.fn(), requireProduct: vi.fn() };
-  return { service: new ContentService(prisma as any, access as any), prisma, access };
+  const storage = { readUrl: vi.fn(async (key: string, ttl: number, as?: string) => ({ url: `https://r2.test/${key}?ttl=${ttl}${as ? `&as=${as}` : ''}`, expiresAt: new Date(Date.now() + ttl * 1000) })) };
+  return { service: new ContentService(prisma as any, access as any, storage as any), prisma, access, storage };
 }
 
 describe('ContentService – akses lesson (via setProgress)', () => {
@@ -177,5 +179,85 @@ describe('ContentService.listCourses – persentase progres', () => {
     s.prisma.product.findMany.mockResolvedValue([{ id: 'p1', slug: 'k', title: 'K', enrollments: [] }]);
     await s.service.listCourses(admin);
     expect(s.prisma.lesson.count.mock.calls[0][0].where).toEqual({ isPublished: true, module: { productId: 'p1', isPublished: true } });
+  });
+});
+
+describe('ContentService – video & unduhan (R2)', () => {
+  function lessonWith(videoAsset: unknown) {
+    const s = setup();
+    s.prisma.lesson.findUnique.mockResolvedValue(lessonRow());
+    s.access.resolve.mockResolvedValue({ tier: 1, isAdmin: false });
+    s.prisma.lesson.findUniqueOrThrow.mockResolvedValue({
+      id: 'l2', moduleId: 'm1', videoAssetId: 'v1', unlockAfterLessonId: null, title: 'L',
+      videoAsset, blocks: [], resources: [], prompts: [], checklist: [], progress: [],
+    });
+    return s;
+  }
+
+  it('video R2: signed URL 4 jam, key asli tidak dikirim', async () => {
+    const s = lessonWith({ kind: 'VIDEO', provider: 'R2', ref: 'video/2026/x/a.mp4', durationSec: 300 });
+    const l: any = await s.service.getLesson(user, 'l2');
+    expect(s.storage.readUrl).toHaveBeenCalledWith('video/2026/x/a.mp4', 4 * 3600);
+    expect(l.video).toMatchObject({ kind: 'VIDEO', provider: 'R2', durationSec: 300, url: 'https://r2.test/video/2026/x/a.mp4?ttl=14400' });
+    expect(l.video).not.toHaveProperty('ref');
+    expect(l).not.toHaveProperty('videoAsset');
+    expect(l).not.toHaveProperty('videoAssetId');
+  });
+
+  it('video Bunny/Vimeo: id embed dikirim apa adanya, tanpa signing', async () => {
+    const s = lessonWith({ kind: 'VIDEO', provider: 'BUNNY', ref: 'bunny-id', durationSec: null });
+    const l: any = await s.service.getLesson(user, 'l2');
+    expect(l.video).toEqual({ kind: 'VIDEO', provider: 'BUNNY', durationSec: null, ref: 'bunny-id' });
+    expect(s.storage.readUrl).not.toHaveBeenCalled();
+  });
+
+  it('lesson tanpa video: video = null', async () => {
+    const s = lessonWith(null);
+    expect(((await s.service.getLesson(user, 'l2')) as any).video).toBeNull();
+  });
+
+  const download = (over: Record<string, unknown> = {}, productPublished = true) => ({
+    id: 'd1', isPublished: true, minTier: 1,
+    asset: { provider: 'R2', ref: 'file/2026/x/preset.zip', filename: 'Preset Ngedit.zip' },
+    group: { productId: 'p1', product: { isPublished: productPublished } },
+    ...over,
+  });
+
+  it('link unduhan 10 menit dengan nama file asli', async () => {
+    const s = setup();
+    s.prisma.download.findUnique.mockResolvedValue(download());
+    s.access.resolve.mockResolvedValue({ tier: 1, isAdmin: false });
+    await expect(s.service.downloadLink(user, 'd1')).resolves.toMatchObject({ filename: 'Preset Ngedit.zip', url: expect.stringContaining('ttl=600') });
+    expect(s.storage.readUrl).toHaveBeenCalledWith('file/2026/x/preset.zip', 600, 'Preset Ngedit.zip');
+  });
+
+  it.each([
+    ['tidak ada', null],
+    ['draf', download({ isPublished: false })],
+    ['kelasnya draf', download({}, false)],
+  ])('404 bila file %s', async (_, row) => {
+    const s = setup();
+    s.prisma.download.findUnique.mockResolvedValue(row);
+    await expect(s.service.downloadLink(user, 'd1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(s.storage.readUrl).not.toHaveBeenCalled();
+  });
+
+  it('403 tanpa akses atau tier kurang — URL tidak pernah dibuat', async () => {
+    const s = setup();
+    s.prisma.download.findUnique.mockResolvedValue(download({ minTier: 2 }));
+    s.access.resolve.mockResolvedValueOnce(null);
+    await expect(s.service.downloadLink(user, 'd1')).rejects.toBeInstanceOf(ForbiddenException);
+    s.access.resolve.mockResolvedValueOnce({ tier: 1, isAdmin: false });
+    await expect(s.service.downloadLink(user, 'd1')).rejects.toThrow('paket yang lebih tinggi');
+    expect(s.storage.readUrl).not.toHaveBeenCalled();
+  });
+
+  it('file bukan di R2 ditolak; nama file cadangan dari key', async () => {
+    const s = setup();
+    s.access.resolve.mockResolvedValue({ tier: 1, isAdmin: false });
+    s.prisma.download.findUnique.mockResolvedValueOnce(download({ asset: { provider: 'VIMEO', ref: 'x', filename: null } }));
+    await expect(s.service.downloadLink(user, 'd1')).rejects.toThrow('tidak tersimpan');
+    s.prisma.download.findUnique.mockResolvedValueOnce(download({ asset: { provider: 'R2', ref: 'file/2026/x/asli.pdf', filename: null } }));
+    await expect(s.service.downloadLink(user, 'd1')).resolves.toMatchObject({ filename: 'asli.pdf' });
   });
 });

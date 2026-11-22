@@ -42,6 +42,11 @@ export class ContentController {
     return this.content.toggleChecklist(u, id);
   }
 
+  @Get('downloads/:id/link')
+  downloadLink(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.content.downloadLink(u, id);
+  }
+
   @Get('lessons/:id')
   lesson(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.content.getLesson(u, id);

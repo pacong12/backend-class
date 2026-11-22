@@ -88,6 +88,16 @@ describe('DTO admin', () => {
     });
   });
 
+  describe('RequestUploadDto', () => {
+    it('ukuran maksimal 5 GiB (batas satu upload R2) dan tipe MIME divalidasi', async () => {
+      const ok = { kind: 'VIDEO', filename: 'a.mp4', mimeType: 'video/mp4', sizeBytes: 1000 };
+      await expect(validate(D.RequestUploadDto, ok)).resolves.toBeDefined();
+      await rejects(D.RequestUploadDto, { ...ok, sizeBytes: 5 * 1024 ** 3 + 1 });
+      await rejects(D.RequestUploadDto, { ...ok, sizeBytes: 0 });
+      await rejects(D.RequestUploadDto, { ...ok, mimeType: 'video mp4' });
+    });
+  });
+
   describe('CreateMediaDto', () => {
     it('provider harus dari daftar yang didukung', async () => {
       await rejects(D.CreateMediaDto, { kind: 'VIDEO', provider: 'YOUTUBE', ref: 'x' });

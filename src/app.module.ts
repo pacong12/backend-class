@@ -13,6 +13,7 @@ import { ContentModule } from './content/content.module.js';
 import { MailModule } from './mail/mail.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { StorageModule } from './storage/storage.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -26,6 +27,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: 'kelas-api',
     }),
     PrismaModule,
+    StorageModule,
     AuthModule,
     ContentModule,
     CatalogModule,
