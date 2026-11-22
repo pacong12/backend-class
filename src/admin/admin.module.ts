@@ -15,6 +15,7 @@ import { AdminUsersController } from './admin-users.controller.js';
 import { AdminUsersService } from './admin-users.service.js';
 import { AdminWriter } from './admin-writer.service.js';
 import { AuditService } from './audit.service.js';
+import { MediaCleanupService } from './media-cleanup.service.js';
 
 @Module({
   controllers: [
@@ -36,6 +37,7 @@ import { AuditService } from './audit.service.js';
     AdminUsersService,
     AdminCommerceService,
     AdminStatsService,
+    MediaCleanupService,
   ],
   exports: [AuditService],
 })
