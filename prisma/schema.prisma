@@ -510,3 +510,15 @@ model AuditLog {
   @@index([actorId])
   @@index([targetType, targetId])
 }
+
+// ───────── Batas percobaan login per email ─────────
+// key = email (huruf kecil). Dicatat juga untuk email yang tidak terdaftar, supaya penguncian
+// tidak membocorkan email mana yang punya akun.
+model LoginThrottle {
+  key         String    @id
+  failures    Int       @default(0)
+  windowStart DateTime  @default(now())
+  lockedUntil DateTime?
+
+  @@index([windowStart])
+}

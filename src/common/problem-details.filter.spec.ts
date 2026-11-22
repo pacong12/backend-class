@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ProblemDetailsFilter, statusTitle } from './problem-details.filter.js';
+import { TooManyAttemptsException } from './too-many-attempts.exception.js';
 import { requireJson } from './require-json.middleware.js';
 
 function response() {
@@ -33,6 +34,13 @@ describe('ProblemDetailsFilter (RFC 9457)', () => {
   it('error tidak pernah di-cache, walau endpoint-nya publik', () => {
     const res = run(new NotFoundException('Kelas tidak ditemukan.'));
     expect(res.headers['Cache-Control']).toBe('private, no-store');
+  });
+
+  it('429 percobaan login: header Retry-After (RFC 9110 §10.2.3)', () => {
+    const res = run(new TooManyAttemptsException(840));
+    expect(res.statusCode).toBe(429);
+    expect(res.headers['Retry-After']).toBe('840');
+    expect(res.body.title).toBe('Too Many Requests');
   });
 
   it('pesan validasi masuk ke ekstensi errors', () => {

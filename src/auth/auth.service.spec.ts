@@ -1,13 +1,14 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { createHash } from 'node:crypto';
+import { TooManyAttemptsException } from '../common/too-many-attempts.exception.js';
 import { AuthService } from './auth.service.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
 function setup() {
   const prisma = {
-    user: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
+    user: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn().mockResolvedValue({ email: 'u@a.com' }) },
     session: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), deleteMany: vi.fn() },
     passwordResetToken: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), deleteMany: vi.fn(), count: vi.fn().mockResolvedValue(0) },
     $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(prisma) : arg)),
@@ -15,8 +16,9 @@ function setup() {
   const jwt = { signAsync: vi.fn().mockResolvedValue('access.jwt') };
   const config = { get: vi.fn((k: string) => (k === 'FRONTEND_URL' ? 'https://kelas.test, https://admin.kelas.test' : undefined)) };
   const mail = { send: vi.fn().mockResolvedValue(true), brand: 'Kelas Uji' };
-  const service = new AuthService(prisma as any, jwt as any, config as any, mail as any);
-  return { service, prisma, jwt, mail };
+  const loginThrottle = { registerAttempt: vi.fn(), clear: vi.fn() };
+  const service = new AuthService(prisma as any, jwt as any, config as any, mail as any, loginThrottle as any);
+  return { service, prisma, jwt, mail, loginThrottle };
 }
 
 describe('AuthService', () => {
@@ -230,5 +232,45 @@ describe('AuthService', () => {
     for (let i = 0; i < 3; i++) { unknown += await time(null); wrong += await time(known); }
     // Tanpa perbaikan, email tak terdaftar ~0 ms (tanpa argon2) vs puluhan ms
     expect(unknown).toBeGreaterThan(wrong * 0.5);
+  });
+
+  describe('batas percobaan per email', () => {
+    const known = () => ({ id: 'u1', role: 'USER', isActive: true, passwordHash: hash });
+
+    it('percobaan di atas batas ditolak 429 sebelum password diperiksa', async () => {
+      const { service, prisma, loginThrottle } = setup();
+      loginThrottle.registerAttempt.mockRejectedValue(new TooManyAttemptsException(600));
+      await expect(service.login(' Budi@A.com ', 'benar-123', {})).rejects.toBeInstanceOf(TooManyAttemptsException);
+      expect(loginThrottle.registerAttempt).toHaveBeenCalledWith('budi@a.com');
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['password salah', known()],
+      ['email tak terdaftar', null],
+      ['akun nonaktif', { ...known(), isActive: false }],
+    ])('%s: percobaan dihitung (email dinormalkan) dan kunci tidak dibuka', async (_, user) => {
+      const { service, prisma, loginThrottle } = setup();
+      prisma.user.findUnique.mockResolvedValue(user);
+      await service.login('Budi@A.com', user && user.isActive ? 'salah' : 'benar-123', {}).catch(() => undefined);
+      expect(loginThrottle.registerAttempt).toHaveBeenCalledWith('budi@a.com');
+      expect(loginThrottle.clear).not.toHaveBeenCalled();
+    });
+
+    it('login berhasil membuka kunci', async () => {
+      const { service, prisma, loginThrottle } = setup();
+      prisma.user.findUnique.mockResolvedValue(known());
+      await service.login('budi@a.com', 'benar-123', {});
+      expect(loginThrottle.registerAttempt).toHaveBeenCalledOnce();
+      expect(loginThrottle.clear).toHaveBeenCalledWith('budi@a.com');
+    });
+
+    it('atur ulang password lewat tautan email membuka kunci', async () => {
+      const { service, prisma, loginThrottle } = setup();
+      prisma.passwordResetToken.findUnique.mockResolvedValue({ id: 't1', userId: 'u1', usedAt: null, expiresAt: new Date(Date.now() + 60_000) });
+      prisma.user.update.mockResolvedValue({ email: 'budi@a.com' });
+      await service.setPasswordWithToken('tok', 'password-baru');
+      expect(loginThrottle.clear).toHaveBeenCalledWith('budi@a.com');
+    });
   });
 });

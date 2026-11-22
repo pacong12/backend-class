@@ -7,6 +7,7 @@ import { frontendUrl } from '../common/urls.js';
 import { MailService } from '../mail/mail.service.js';
 import { passwordReset } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { LoginThrottleService } from './login-throttle.service.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 const DAY = 86_400_000;
@@ -20,6 +21,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly mail: MailService,
+    private readonly loginThrottle: LoginThrottleService,
   ) {}
 
   hashPassword(pw: string) {
@@ -27,7 +29,9 @@ export class AuthService {
   }
 
   async login(email: string, password: string, meta: { ip?: string; userAgent?: string }) {
-    const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+    const key = email.trim().toLowerCase();
+    await this.loginThrottle.registerAttempt(key);
+    const user = await this.prisma.user.findUnique({ where: { email: key } });
     // Email tak terdaftar tetap menjalankan argon2.verify, supaya waktu respons tidak membocorkan
     // email mana yang terdaftar. Pesan juga sama untuk semua kasus.
     const hash = user?.passwordHash ?? (await (dummyHash ??= argon2.hash(randomBytes(16).toString('hex'))));
@@ -35,6 +39,7 @@ export class AuthService {
     if (!user || !user.isActive || !valid) {
       throw new UnauthorizedException('Email atau password belum cocok.');
     }
+    await this.loginThrottle.clear(key);
     await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     return this.issueTokens(user.id, user.role, meta);
   }
@@ -107,13 +112,15 @@ export class AuthService {
       throw new BadRequestException('Tautan tidak valid atau sudah kedaluwarsa.');
     }
     const passwordHash = await this.hashPassword(newPassword);
-    await this.prisma.$transaction(async (tx) => {
+    const user = await this.prisma.$transaction(async (tx) => {
       // Klaim bersyarat: tautan yang diklik bersamaan hanya berhasil sekali
       const claimed = await tx.passwordResetToken.updateMany({ where: { id: rec.id, usedAt: null }, data: { usedAt: new Date() } });
       if (claimed.count === 0) throw new BadRequestException('Tautan tidak valid atau sudah kedaluwarsa.');
-      await tx.user.update({ where: { id: rec.userId }, data: { passwordHash } });
       await tx.session.updateMany({ where: { userId: rec.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      return tx.user.update({ where: { id: rec.userId }, data: { passwordHash }, select: { email: true } });
     });
+    // Pemilik email terbukti lewat tautan → kunci login (bila ada) dibuka
+    await this.loginThrottle.clear(user.email);
   }
 
   private async issueTokens(userId: string, role: string, meta: { ip?: string; userAgent?: string }) {

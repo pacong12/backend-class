@@ -3,6 +3,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { STATUS_CODES } from 'node:http';
 import { NO_STORE } from './cache-control.js';
+import { TooManyAttemptsException } from './too-many-attempts.exception.js';
 
 /** Nama status sesuai RFC 9110 (beberapa teks bawaan Node masih memakai nama lama). */
 const TITLES: Record<number, string> = {
@@ -77,6 +78,8 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       const sentToken = /^Bearer\s+\S+/i.test(req.headers.authorization ?? '');
       res.setHeader('WWW-Authenticate', sentToken ? 'Bearer realm="api", error="invalid_token"' : 'Bearer realm="api"');
     }
+
+    if (exception instanceof TooManyAttemptsException) res.setHeader('Retry-After', String(exception.retryAfterSeconds));
 
     if (status >= 500) this.log.error(`${req.method} ${instance} → ${status}: ${detail}`);
     sendProblem(res, { type: 'about:blank', title: statusTitle(status), status, detail, instance, ...(errors ? { errors } : {}) });
