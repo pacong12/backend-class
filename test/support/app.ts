@@ -109,9 +109,14 @@ export function dokuNotify(t: TestApp, body: object, opts: { secret?: string; re
     .send(raw);
 }
 
+/** User yang emailnya akan berubah (mis. dianonimkan) — dicatat agar tetap ikut dibersihkan. */
+const trackedUserIds = new Set<string>();
+export const trackUser = (id: string) => trackedUserIds.add(id);
+
 /** Hapus semua data uji milik run ini. */
 export async function cleanup(t: TestApp) {
   const p = t.prisma;
+  await p.user.deleteMany({ where: { id: { in: [...trackedUserIds] } } });
   await p.order.deleteMany({ where: { OR: [{ buyerEmail: { endsWith: `${TAG}@e2e.test` } }, { items: { some: { product: { slug: { startsWith: TAG } } } } }] } });
   await p.user.deleteMany({ where: { email: { contains: TAG } } });
   await p.coupon.deleteMany({ where: { code: { startsWith: TAG.toUpperCase() } } });
