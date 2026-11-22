@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
 import * as D from './admin-users.dto.js';
@@ -31,11 +31,13 @@ export class AdminUsersController {
     return this.users.update(u, id, dto);
   }
 
+  @HttpCode(200)
   @Post('users/:id/password-reset')
   passwordReset(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.users.sendPasswordReset(u, id);
   }
 
+  @HttpCode(200)
   @Post('users/:id/revoke-sessions')
   revokeSessions(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.users.revokeSessions(u, id);

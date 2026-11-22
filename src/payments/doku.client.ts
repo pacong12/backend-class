@@ -1,4 +1,4 @@
-import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, GatewayTimeoutException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
@@ -86,6 +86,8 @@ export class DokuClient {
       signal: AbortSignal.timeout(20_000),
     }).catch((e) => {
       this.log.error(`DOKU ${method} ${target} gagal: ${e}`);
+      // 504 bila DOKU tidak menjawab dalam batas waktu, 502 bila koneksi gagal
+      if (e instanceof Error && e.name === 'TimeoutError') throw new GatewayTimeoutException('DOKU tidak merespons tepat waktu.');
       throw new BadGatewayException('Gagal menghubungi DOKU.');
     });
     const text = await res.text();

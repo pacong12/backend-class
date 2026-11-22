@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { AdminUsersService } from './admin-users.service.js';
 
 const actor = { id: 'admin-1', email: 'admin@a.com', role: 'SUPERADMIN' as const };
@@ -37,7 +37,7 @@ describe('AdminUsersService.update – aturan keamanan', () => {
   ])('menolak %s', async (_, dto) => {
     const s = setup();
     s.prisma.user.findUnique.mockResolvedValue(row({ id: actor.id, role: 'SUPERADMIN' }));
-    await expect(s.service.update(actor, actor.id, dto as any)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(s.service.update(actor, actor.id, dto as any)).rejects.toBeInstanceOf(ForbiddenException);
     expect(s.prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -55,7 +55,7 @@ describe('AdminUsersService.update – aturan keamanan', () => {
     const s = setup();
     s.prisma.user.findUnique.mockResolvedValue(row({ id: 'admin-2', role: 'SUPERADMIN' }));
     s.prisma.user.count.mockResolvedValue(0);
-    await expect(s.service.update(actor, 'admin-2', dto as any)).rejects.toThrow('minimal satu superadmin');
+    await expect(s.service.update(actor, 'admin-2', dto as any)).rejects.toThrow(ConflictException);
     expect(s.prisma.user.count).toHaveBeenCalledWith({ where: { role: 'SUPERADMIN', isActive: true, id: { not: 'admin-2' } } });
   });
 
@@ -171,10 +171,10 @@ describe('AdminUsersService – enrollment', () => {
     expect(s.prisma.enrollment.update.mock.calls[1][0].data).toEqual({ status: 'REVOKED' });
   });
 
-  it('409 bila tidak ada perubahan', async () => {
+  it('400 bila tidak ada perubahan', async () => {
     const s = setup();
     s.prisma.enrollment.findUnique.mockResolvedValue({ id: 'e1', productId: 'p1' });
-    await expect(s.service.updateEnrollment(actor, 'e1', {})).rejects.toBeInstanceOf(ConflictException);
+    await expect(s.service.updateEnrollment(actor, 'e1', {})).rejects.toBeInstanceOf(BadRequestException);
   });
 });
 

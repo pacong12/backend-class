@@ -1,10 +1,12 @@
 import './common/bigint-json.js';
 import { ValidationPipe } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { ProblemDetailsFilter } from './common/problem-details.filter.js';
+import { requireJson } from './common/require-json.middleware.js';
 import { corsOrigins, parseTrustProxy } from './config/env.validation.js';
 
 async function bootstrap() {
@@ -17,8 +19,10 @@ async function bootstrap() {
   const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
   if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
   app.use(helmet());
+  app.use(requireJson);
   app.enableCors({ origin: corsOrigins(process.env.FRONTEND_URL, process.env.NODE_ENV) });
   app.setGlobalPrefix('api');
+  app.useGlobalFilters(new ProblemDetailsFilter(app.get(HttpAdapterHost)));
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   // Dokumentasi API di /api/docs (JSON: /api/docs-json). Mati di produksi kecuali SWAGGER_ENABLED=true.
   if (process.env.NODE_ENV !== 'production' || process.env.SWAGGER_ENABLED === 'true') {

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
 import { randomBytes } from 'node:crypto';
@@ -68,7 +68,7 @@ export class OrdersService {
     const existing = await this.prisma.enrollment.findFirst({
       where: { productId: product.id, user: { email }, status: 'ACTIVE', tier: { gte: plan.tier }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
     });
-    if (existing) throw new BadRequestException('Email ini sudah punya akses ke paket tersebut.');
+    if (existing) throw new ConflictException('Email ini sudah punya akses ke paket tersebut.');
 
     const orderNo = newOrderNo();
     const expiresAt = new Date(Date.now() + DUE_MINUTES * 60_000);
@@ -310,7 +310,7 @@ export class OrdersService {
       await tx.auditLog.create({ data: { actorId, action: 'order.refund', targetType: 'Order', targetId: orderId } });
       return true;
     });
-    if (!changed) throw new BadRequestException('Hanya order berstatus PAID yang bisa direfund.');
+    if (!changed) throw new ConflictException('Hanya order berstatus PAID yang bisa direfund.');
     return { ok: true };
   }
 }

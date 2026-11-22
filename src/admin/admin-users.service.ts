@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { AuthService } from '../auth/auth.service.js';
@@ -82,11 +82,11 @@ export class AdminUsersService {
     const demoting = dto.role !== undefined && dto.role !== target.role && target.role === 'SUPERADMIN';
     const deactivating = dto.isActive === false && target.isActive;
     if (id === actor.id && (dto.role !== undefined && dto.role !== target.role || deactivating)) {
-      throw new BadRequestException('Tidak bisa mengubah role atau menonaktifkan akun sendiri.');
+      throw new ForbiddenException('Tidak bisa mengubah role atau menonaktifkan akun sendiri.');
     }
     if (target.role === 'SUPERADMIN' && (demoting || deactivating)) {
       const others = await this.prisma.user.count({ where: { role: 'SUPERADMIN', isActive: true, id: { not: id } } });
-      if (others === 0) throw new BadRequestException('Harus ada minimal satu superadmin aktif.');
+      if (others === 0) throw new ConflictException('Harus ada minimal satu superadmin aktif.');
     }
 
     const user = await this.prisma.$transaction(async (tx) => {
@@ -188,7 +188,7 @@ export class AdminUsersService {
       data.planCode = plan.code;
       data.tier = plan.tier;
     }
-    if (!Object.keys(data).length) throw new ConflictException('Tidak ada perubahan.');
+    if (!Object.keys(data).length) throw new BadRequestException('Tidak ada perubahan.');
 
     const enrollment = await this.prisma.enrollment.update({ where: { id }, data });
     await this.audit.log(actor.id, 'enrollment.update', 'Enrollment', id, { changes: dto });

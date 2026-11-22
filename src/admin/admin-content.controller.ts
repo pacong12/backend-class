@@ -395,7 +395,7 @@ export class AdminContentController {
     const a = [...existing].sort();
     const b = [...given].sort();
     if (a.length !== b.length || a.some((v, i) => v !== b[i])) {
-      throw new ConflictException('Daftar id harus memuat semua item yang ada, tanpa tambahan atau duplikat.');
+      throw new BadRequestException('Daftar id harus memuat semua item yang ada, tanpa tambahan atau duplikat.');
     }
   }
 }

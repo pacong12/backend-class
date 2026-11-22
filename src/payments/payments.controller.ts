@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Logger, Param, ParseUUIDPipe, Post, Req, type RawBodyRequest } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Logger, Param, ParseUUIDPipe, Post, Req, UnauthorizedException, type RawBodyRequest } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
@@ -44,7 +44,8 @@ export class PaymentsController {
 
   /**
    * URL notifikasi yang didaftarkan di Back Office DOKU: <APP_URL>/api/payments/doku/notify
-   * Selalu dijawab 200 setelah dicatat, supaya DOKU tidak mengulang notifikasi yang sudah diterima.
+   * 200 = diterima (termasuk yang sengaja diabaikan); 401 = signature salah; 5xx = gagal diproses.
+   * DOKU mengulang notifikasi yang tidak dijawab 2xx.
    */
   @Public()
   @Throttle({ default: { limit: 300, ttl: 60_000 } })
@@ -71,16 +72,20 @@ export class PaymentsController {
       payload = { unparsable: raw.toString('utf8').slice(0, 2000) };
     }
     const key = (h['request-id'] as string) || `no-id-${Date.now()}`;
-    return this.orders.handleNotification(valid ? key : `invalid:${key}`, payload, valid);
+    const result = await this.orders.handleNotification(valid ? key : `invalid:${key}`, payload, valid);
+    if (!valid) throw new UnauthorizedException('Signature notifikasi tidak valid.');
+    return result;
   }
 
   @Roles('SUPERADMIN')
+  @HttpCode(200)
   @Post('admin/orders/:id/reconcile')
   reconcile(@Param('id', ParseUUIDPipe) id: string) {
     return this.orders.reconcile(id);
   }
 
   @Roles('SUPERADMIN')
+  @HttpCode(200)
   @Post('admin/orders/:id/refund')
   refund(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.orders.refund(id, u.id);

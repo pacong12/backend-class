@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, type AuthUser } from '../common/decorators.js';
 import { ContentService } from './content.service.js';
@@ -40,6 +40,7 @@ export class ContentController {
     return this.content.listChecklist(u, slug);
   }
 
+  @HttpCode(200)
   @Post('checklist/:itemId/toggle')
   toggle(@CurrentUser() u: AuthUser, @Param('itemId', ParseUUIDPipe) id: string) {
     return this.content.toggleChecklist(u, id);

@@ -42,6 +42,29 @@ npm run start:dev
 | `src/mail` | Resend + template email |
 | `src/config` | Validasi `.env` saat start |
 
+## Respons & error
+
+Mengikuti RFC 9110 (status HTTP) dan RFC 9457 (format error). Semua error berbentuk
+`application/problem+json`:
+
+```json
+{ "type": "about:blank", "title": "Bad Request", "status": 400,
+  "detail": "Data yang dikirim tidak valid.", "instance": "/api/admin/products",
+  "errors": ["slug must match ..."] }
+```
+
+| Status | Arti |
+|---|---|
+| 200 / 201 / 204 | Berhasil / data baru dibuat / berhasil tanpa isi |
+| 400 | Isi request salah (`errors` berisi detail per field) |
+| 401 | Belum login atau token tidak valid (disertai `WWW-Authenticate: Bearer`) |
+| 403 | Sudah login tapi tidak berhak (bukan admin, belum membeli, tier kurang) |
+| 404 / 405 | Data/rute tidak ada / metode salah (disertai header `Allow`) |
+| 409 | Bentrok dengan kondisi data (slug ganda, sudah punya akses, order belum lunas) |
+| 413 / 415 | Body terlalu besar / body bukan JSON |
+| 429 | Terlalu banyak percobaan (lihat header `Retry-After`) |
+| 502 / 503 / 504 | DOKU gagal / layanan (database, penyimpanan) tidak tersedia / DOKU timeout |
+
 ## Role
 
 - **USER** — pembeli/member: hanya kelas yang dibeli, sesuai tier paket.

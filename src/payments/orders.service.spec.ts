@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { OrdersService } from './orders.service.js';
 
@@ -59,10 +59,10 @@ describe('OrdersService.checkout', () => {
     await expect(s.service.checkout({ ...dto, planCode })).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('400 bila email sudah punya akses tier setara atau lebih tinggi', async () => {
+  it('409 bila email sudah punya akses tier setara atau lebih tinggi', async () => {
     const s = setup();
     s.prisma.enrollment.findFirst.mockResolvedValue({ id: 'e1' });
-    await expect(s.service.checkout(dto)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(s.service.checkout(dto)).rejects.toBeInstanceOf(ConflictException);
     expect(s.prisma.enrollment.findFirst.mock.calls[0][0].where).toMatchObject({ productId: 'p1', user: { email: 'budi@contoh.com' }, tier: { gte: 1 } });
     expect(s.prisma.order.create).not.toHaveBeenCalled();
   });
@@ -416,7 +416,7 @@ describe('OrdersService.reconcile & refund', () => {
   it('refund hanya untuk order PAID, dan mencabut aksesnya', async () => {
     const s = setup();
     s.tx.order.updateMany.mockResolvedValueOnce({ count: 0 });
-    await expect(s.service.refund('o1', 'admin-1')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(s.service.refund('o1', 'admin-1')).rejects.toBeInstanceOf(ConflictException);
     expect(s.tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'o1', status: 'PAID' }, data: { status: 'REFUNDED' } });
 
     s.tx.order.updateMany.mockResolvedValueOnce({ count: 1 });

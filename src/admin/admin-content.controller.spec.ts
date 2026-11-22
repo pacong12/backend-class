@@ -119,7 +119,7 @@ describe('AdminContentController', () => {
     ])('menolak bila %s', async (_, ids) => {
       const { ctrl, prisma } = setup();
       prisma.module.findMany.mockResolvedValue(existing);
-      await expect(ctrl.reorderModules(admin, 'p1', { ids })).rejects.toBeInstanceOf(ConflictException);
+      await expect(ctrl.reorderModules(admin, 'p1', { ids })).rejects.toBeInstanceOf(BadRequestException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 

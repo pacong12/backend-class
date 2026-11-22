@@ -1,4 +1,4 @@
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, GatewayTimeoutException } from '@nestjs/common';
 import { DokuClient } from './doku.client.js';
 
 // Vektor uji dihitung dengan implementasi Python terpisah (hmac + hashlib), bukan dengan kode ini sendiri.
@@ -165,6 +165,11 @@ describe('DokuClient – request ke DOKU', () => {
   ])('502 bila %s', async (_, res) => {
     fetchMock.mockResolvedValue(res());
     await expect(client().createCheckout(input)).rejects.toBeInstanceOf(BadGatewayException);
+  });
+
+  it('504 bila DOKU tidak menjawab tepat waktu', async () => {
+    fetchMock.mockRejectedValue(Object.assign(new Error('timeout'), { name: 'TimeoutError' }));
+    await expect(client().createCheckout(input)).rejects.toBeInstanceOf(GatewayTimeoutException);
   });
 
   it('502 bila koneksi ke DOKU gagal', async () => {

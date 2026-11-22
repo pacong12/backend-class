@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SIGNABLE_PROVIDERS, StorageService } from '../storage/storage.service.js';
@@ -224,7 +224,7 @@ export class ContentService {
     if (!access) throw new ForbiddenException('Kamu belum punya akses ke kelas ini.');
     if (access.tier < d.minTier) throw new ForbiddenException('File ini tersedia di paket yang lebih tinggi.');
     if (!(SIGNABLE_PROVIDERS as readonly string[]).includes(d.asset.provider)) {
-      throw new BadRequestException('File ini tidak tersimpan di penyimpanan yang bisa diunduh.');
+      throw new ConflictException('File ini tidak tersimpan di penyimpanan yang bisa diunduh.');
     }
     const filename = d.asset.filename || d.asset.ref.split('/').pop() || 'file';
     const signed = await this.storage.readUrl(d.asset.ref, URL_TTL.download, filename);
