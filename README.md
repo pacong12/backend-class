@@ -24,10 +24,15 @@ npm run start:dev
 | Perintah | Fungsi |
 |---|---|
 | `npm test` | Unit test |
-| `npm run test:e2e` | Tes e2e (butuh PostgreSQL) |
+| `npm run test:e2e` | Tes e2e terhadap aplikasi lengkap (butuh PostgreSQL; lihat di bawah) |
 | `npm run typecheck` | Cek tipe TypeScript |
 | `npm run build` | Build ke `dist/` |
 | `npm run migrate:deploy` | Terapkan migrasi di produksi |
+
+**Tes e2e** (`test/`) menjalankan aplikasi dengan konfigurasi yang sama dengan produksi
+(`configureApp`) terhadap database sungguhan. Email, R2, dan DOKU **tidak pernah dihubungi** walau `.env`
+berisi kredensial asli: email ditangkap, checkout DOKU dipalsukan, notifikasi DOKU ditandatangani dengan
+secret uji. Data uji bertanda acak per run dan dihapus di akhir.
 
 ## Struktur
 
