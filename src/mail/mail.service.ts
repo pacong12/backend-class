@@ -14,7 +14,7 @@ export class MailService {
 
   constructor(private readonly config: ConfigService) {}
 
-  /** Nama pengirim di email, mis. "Formatngedit". */
+  /** Nama pengirim di email, mis. "Kelas Online". */
   get brand() {
     return this.config.get<string>('APP_NAME')?.trim() || 'Kelas Online';
   }

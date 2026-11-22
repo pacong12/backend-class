@@ -6,7 +6,7 @@ Backend kelas online: NestJS + PostgreSQL, pembayaran DOKU Checkout, email Resen
 
 | Layanan | Yang dibutuhkan |
 |---|---|
-| Server (VPS) | Docker + Docker Compose, domain untuk API (mis. `api.formatngedit.my.id`) dengan HTTPS |
+| Server (VPS) | Docker + Docker Compose, domain untuk API (mis. `api.domain-anda.com`) dengan HTTPS |
 | DOKU | Akun **produksi**, Client ID & Secret Key (Back Office → Integration → API Keys) |
 | Resend | API key + domain pengirim yang sudah **diverifikasi** (Resend → Domains) |
 | Cloudflare R2 | Bucket **privat** + API token *Object Read & Write* untuk bucket itu |
@@ -29,7 +29,7 @@ Wajib di produksi (server menolak start bila kurang, dengan pesan yang menyebut 
 | `JWT_ACCESS_SECRET` | Minimal 32 karakter acak |
 | `DOKU_BASE_URL` | `https://api.doku.com` |
 | `DOKU_CLIENT_ID`, `DOKU_SECRET_KEY` | Kredensial **produksi** |
-| `RESEND_API_KEY`, `MAIL_FROM` | Mis. `Formatngedit <kelas@formatngedit.my.id>` |
+| `RESEND_API_KEY`, `MAIL_FROM` | Mis. `Brand Anda <kelas@domain-anda.com>` (domain harus milik Anda & terverifikasi di Resend) |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Dari Cloudflare R2 |
 | `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD` | Akun admin pertama (dipakai sekali oleh seed) |
 
@@ -56,7 +56,7 @@ Migrasi database baru dijalankan otomatis oleh service `migrate` sebelum API sta
 Contoh Caddy (sertifikat HTTPS otomatis):
 
 ```
-api.formatngedit.my.id {
+api.domain-anda.com {
     reverse_proxy localhost:3000
 }
 ```
@@ -82,7 +82,7 @@ CORS policy) agar admin bisa upload dari browser dan member bisa memutar video:
 ```json
 [
   {
-    "AllowedOrigins": ["https://kelas.formatngedit.my.id"],
+    "AllowedOrigins": ["https://kelas.domain-anda.com"],
     "AllowedMethods": ["GET", "HEAD", "PUT"],
     "AllowedHeaders": ["content-type", "range"],
     "ExposeHeaders": ["Content-Length", "Content-Range", "Accept-Ranges", "ETag"],
