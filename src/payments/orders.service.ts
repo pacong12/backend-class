@@ -258,6 +258,27 @@ export class OrdersService {
     return true;
   }
 
+  /**
+   * Tutup order PENDING yang sudah lewat batas bayar + jeda. Jeda memberi waktu bagi pembeli yang
+   * membayar di menit terakhir. Bila notifikasi SUCCESS datang setelahnya, fulfill() tetap memberi akses.
+   */
+  async expireStaleOrders(graceMinutes = 15, batch = 500) {
+    const cutoff = new Date(Date.now() - graceMinutes * 60_000);
+    const stale = await this.prisma.order.findMany({
+      where: { status: 'PENDING', expiresAt: { lt: cutoff } },
+      select: { id: true },
+      take: batch,
+    });
+    if (!stale.length) return 0;
+    const ids = stale.map((o) => o.id);
+    const [orders] = await this.prisma.$transaction([
+      // status ikut dicek lagi: order yang baru saja dibayar tidak ikut tertutup
+      this.prisma.order.updateMany({ where: { id: { in: ids }, status: 'PENDING' }, data: { status: 'EXPIRED' } }),
+      this.prisma.payment.updateMany({ where: { orderId: { in: ids }, status: 'PENDING' }, data: { status: 'EXPIRED' } }),
+    ]);
+    return orders.count;
+  }
+
   private async markExpired(orderId: string) {
     await this.prisma.$transaction([
       this.prisma.order.updateMany({ where: { id: orderId, status: 'PENDING' }, data: { status: 'EXPIRED' } }),

@@ -25,6 +25,7 @@ function setup(env: Record<string, string> = {}) {
     user: { findUnique: vi.fn().mockResolvedValue(null) },
     order: {
       create: vi.fn(async ({ data }: any) => ({ id: 'o1', ...data, payments: [{ id: 'pay-1', invoiceNo: data.orderNo }] })),
+      findMany: vi.fn(),
       update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(),
     },
     payment: { update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
@@ -413,5 +414,28 @@ describe('OrdersService.publicQuote', () => {
     s.prisma.coupon.findUnique.mockResolvedValue(coupon({ isActive: false }));
     await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'standar', couponCode: 'X' })).rejects.toThrow('Kupon tidak berlaku');
     await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'vip' })).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('OrdersService.expireStaleOrders', () => {
+  it('menutup order PENDING yang lewat batas + jeda 15 menit, dan pembayarannya', async () => {
+    const s = setup();
+    s.prisma.order.findMany.mockResolvedValue([{ id: 'o1' }, { id: 'o2' }]);
+    s.prisma.order.updateMany.mockResolvedValue({ count: 2 });
+    await expect(s.service.expireStaleOrders()).resolves.toBe(2);
+
+    const q = s.prisma.order.findMany.mock.calls[0][0];
+    expect(q.where.status).toBe('PENDING');
+    expect(Math.abs(q.where.expiresAt.lt.getTime() - (Date.now() - 15 * 60_000))).toBeLessThan(1000);
+    expect(q.take).toBe(500);
+    expect(s.prisma.order.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['o1', 'o2'] }, status: 'PENDING' }, data: { status: 'EXPIRED' } });
+    expect(s.prisma.payment.updateMany).toHaveBeenCalledWith({ where: { orderId: { in: ['o1', 'o2'] }, status: 'PENDING' }, data: { status: 'EXPIRED' } });
+  });
+
+  it('tidak ada order basi: tidak ada update', async () => {
+    const s = setup();
+    s.prisma.order.findMany.mockResolvedValue([]);
+    await expect(s.service.expireStaleOrders()).resolves.toBe(0);
+    expect(s.prisma.$transaction).not.toHaveBeenCalled();
   });
 });
