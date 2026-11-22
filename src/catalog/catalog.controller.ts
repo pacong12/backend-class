@@ -9,11 +9,13 @@ import { CatalogService } from './catalog.service.js';
 export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
 
+  /** Daftar kelas terbit untuk halaman jualan: paket aktif, harga mulai, jumlah modul/lesson, total durasi */
   @Get()
   list() {
     return this.catalog.list();
   }
 
+  /** Detail kelas untuk halaman jualan: paket & silabus (judul/durasi saja); previewLessonId bisa ditonton gratis */
   @Get(':slug')
   detail(@Param('slug') slug: string) {
     return this.catalog.detail(slug);

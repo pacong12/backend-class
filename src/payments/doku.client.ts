@@ -1,6 +1,7 @@
 import { BadGatewayException, GatewayTimeoutException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { describeError } from '../common/errors.js';
 
 /** Header keamanan DOKU (non-SNAP). */
 export interface DokuHeaders {
@@ -82,10 +83,10 @@ export class DokuClient {
         'Request-Timestamp': timestamp,
         Signature: signature,
       },
-      body: json,
+      ...(json !== undefined ? { body: json } : {}),
       signal: AbortSignal.timeout(20_000),
     }).catch((e) => {
-      this.log.error(`DOKU ${method} ${target} gagal: ${e}`);
+      this.log.error(`DOKU ${method} ${target} gagal: ${describeError(e)}`);
       // 504 bila DOKU tidak menjawab dalam batas waktu, 502 bila koneksi gagal
       if (e instanceof Error && e.name === 'TimeoutError') throw new GatewayTimeoutException('DOKU tidak merespons tepat waktu.');
       throw new BadGatewayException('Gagal menghubungi DOKU.');

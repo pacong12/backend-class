@@ -11,48 +11,57 @@ import { AdminUsersService } from './admin-users.service.js';
 export class AdminUsersController {
   constructor(private readonly users: AdminUsersService) {}
 
+  /** Daftar user dengan pencarian (email/nama), filter role & status, paginasi */
   @Get('users')
   list(@Query() q: D.ListUsersQuery) {
     return this.users.list(q);
   }
 
+  /** Detail user: enrollment, 20 order terakhir, jumlah sesi aktif */
   @Get('users/:id')
   detail(@Param('id', ParseUUIDPipe) id: string) {
     return this.users.detail(id);
   }
 
+  /** Buat user + kirim email atur password; setupLink hanya dikembalikan bila email gagal terkirim */
   @Post('users')
   create(@CurrentUser() u: AuthUser, @Body() dto: D.CreateUserDto) {
     return this.users.create(u, dto);
   }
 
+  /** Ubah nama/HP/role/status. Nonaktif atau ganti role → semua sesinya dicabut */
   @Patch('users/:id')
   update(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: D.UpdateUserDto) {
     return this.users.update(u, id, dto);
   }
 
+  /** Kirim email reset password (2 jam); link dikembalikan bila email gagal terkirim */
   @HttpCode(200)
   @Post('users/:id/password-reset')
   passwordReset(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.users.sendPasswordReset(u, id);
   }
 
+  /** Paksa user keluar dari semua perangkat */
   @HttpCode(200)
   @Post('users/:id/revoke-sessions')
   revokeSessions(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.users.revokeSessions(u, id);
   }
 
+  /** Daftar akses kelas (filter produk, user, status) */
   @Get('enrollments')
   enrollments(@Query() q: D.ListEnrollmentsQuery) {
     return this.users.listEnrollments(q);
   }
 
+  /** Beri akses kelas manual; bila sudah ada, akses diperbarui (tier diambil dari paket) */
   @Post('enrollments')
   grant(@CurrentUser() u: AuthUser, @Body() dto: D.GrantEnrollmentDto) {
     return this.users.grant(u, dto);
   }
 
+  /** Ganti paket, cabut akses (status REVOKED), atau atur/hapus batas waktu (expiresAt null) */
   @Patch('enrollments/:id')
   updateEnrollment(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: D.UpdateEnrollmentDto) {
     return this.users.updateEnrollment(u, id, dto);

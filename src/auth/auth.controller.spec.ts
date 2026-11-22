@@ -1,5 +1,6 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { IS_PUBLIC_KEY } from '../common/decorators.js';
+import { AccountService } from './account.service.js';
 import { AuthController } from './auth.controller.js';
 import { ForgotPasswordDto, UpdateProfileDto } from './auth.dto.js';
 
@@ -8,10 +9,11 @@ const user = { id: 'u1', email: 'budi@a.com', role: 'USER' as const };
 function setup() {
   const prisma = { user: { update: vi.fn(async ({ data }: any) => ({ id: 'u1', ...data })), findUniqueOrThrow: vi.fn() }, order: { findMany: vi.fn().mockResolvedValue([]) } };
   const auth = { requestPasswordReset: vi.fn() };
-  return { ctrl: new AuthController(auth as any, prisma as any), prisma, auth };
+  const account = new AccountService(prisma as any);
+  return { ctrl: new AuthController(auth as any, account), account, prisma, auth };
 }
 
-describe('AuthController – akun member', () => {
+describe('Akun member (AuthController + AccountService)', () => {
   it('forgot-password terbuka tanpa login; profil & riwayat butuh login', () => {
     const isPublic = (m: keyof AuthController) => Reflect.getMetadata(IS_PUBLIC_KEY, AuthController.prototype[m]);
     expect(isPublic('forgotPassword')).toBe(true);
@@ -27,20 +29,20 @@ describe('AuthController – akun member', () => {
 
   describe('PATCH /auth/me', () => {
     it('hanya mengubah akun sendiri, nama di-trim', async () => {
-      const { ctrl, prisma } = setup();
-      await ctrl.updateMe(user, { name: '  Budi Baru ' });
+      const { account, prisma } = setup();
+      await account.updateProfile(user, { name: '  Budi Baru ' });
       expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { name: 'Budi Baru' }, select: expect.any(Object) });
     });
 
     it('phone null menghapus nomor HP', async () => {
-      const { ctrl, prisma } = setup();
-      await ctrl.updateMe(user, { phone: null });
+      const { account, prisma } = setup();
+      await account.updateProfile(user, { phone: null });
       expect(prisma.user.update.mock.calls[0][0].data).toEqual({ phone: null });
     });
 
     it('tanpa perubahan → 400', async () => {
-      const { ctrl } = setup();
-      await expect(ctrl.updateMe(user, {})).rejects.toBeInstanceOf(BadRequestException);
+      const { account } = setup();
+      await expect(account.updateProfile(user, {})).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('DTO: email & role tidak bisa diubah sendiri, nomor HP divalidasi', async () => {
@@ -62,20 +64,20 @@ describe('AuthController – akun member', () => {
     });
 
     it('mencari order milik user atau dibeli dengan email user (sebelum akun dibuat)', async () => {
-      const { ctrl, prisma } = setup();
-      await ctrl.myOrders(user);
+      const { account, prisma } = setup();
+      await account.orders(user);
       expect(prisma.order.findMany.mock.calls[0][0].where).toEqual({ OR: [{ userId: 'u1' }, { buyerEmail: 'budi@a.com' }] });
     });
 
     it('link bayar hanya untuk order PENDING yang belum kedaluwarsa', async () => {
-      const { ctrl, prisma } = setup();
+      const { account, prisma } = setup();
       prisma.order.findMany.mockResolvedValue([
         order({ orderNo: 'A' }, {}),
         order({ orderNo: 'B' }, { expiresAt: new Date(Date.now() - 1000) }),
         order({ orderNo: 'C', status: 'PAID' }, { method: 'QRIS' }),
         order({ orderNo: 'D' }, null),
       ]);
-      const res = await ctrl.myOrders(user);
+      const res = await account.orders(user);
       expect(res.map((o: any) => [o.orderNo, o.payUrl, o.paymentMethod])).toEqual([
         ['A', 'https://pay.test/x', null], ['B', null, null], ['C', null, 'QRIS'], ['D', null, null],
       ]);

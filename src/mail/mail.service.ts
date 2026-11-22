@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { MailMessage } from './templates.js';
+import { describeError } from '../common/errors.js';
 
 /**
  * Pengiriman email lewat Resend (https://resend.com/docs/api-reference/emails/send-email).
@@ -48,7 +49,7 @@ export class MailService {
       this.log.log(`Email terkirim ke ${to}: "${msg.subject}" (id ${id ?? '-'})`);
       return true;
     } catch (e) {
-      this.log.error(`Gagal mengirim email ke ${to}: ${e}`);
+      this.log.error(`Gagal mengirim email ke ${to}: ${describeError(e)}`);
       return false;
     }
   }

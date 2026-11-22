@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { AccessService } from './access.service.js';
+import { AccessService, ADMIN_TIER } from './access.service.js';
 
 const user = { id: 'u1', email: 'a@a.com', role: 'USER' as const };
 const admin = { id: 'a1', email: 'admin@a.com', role: 'SUPERADMIN' as const };
@@ -12,8 +12,12 @@ function setup() {
 describe('AccessService.resolve', () => {
   it('SUPERADMIN selalu punya akses tanpa cek enrollment', async () => {
     const { service, prisma } = setup();
-    await expect(service.resolve(admin, 'p1')).resolves.toEqual({ tier: Number.MAX_SAFE_INTEGER, isAdmin: true });
+    await expect(service.resolve(admin, 'p1')).resolves.toEqual({ tier: ADMIN_TIER, isAdmin: true });
     expect(prisma.enrollment.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('tier superadmin muat di kolom INT PostgreSQL (aman dipakai langsung di query)', () => {
+    expect(ADMIN_TIER).toBe(2 ** 31 - 1);
   });
 
   it.each([

@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, NotFoundException, ValidationPipe, type Type } from '@nestjs/common';
 import { ROLES_KEY } from '../common/decorators.js';
 import { AdminCommerceController } from './admin-commerce.controller.js';
+import { AdminCommerceService } from './admin-commerce.service.js';
+import { AdminWriter } from './admin-writer.service.js';
 import * as D from './admin-commerce.dto.js';
 
 const actor = { id: 'admin-1', email: 'admin@a.com', role: 'SUPERADMIN' as const };
@@ -12,10 +14,10 @@ function setup() {
     auditLog: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
   };
   const audit = { log: vi.fn() };
-  return { ctrl: new AdminCommerceController(prisma as any, audit as any), prisma, audit };
+  return { svc: new AdminCommerceService(prisma as any, new AdminWriter(audit as any)), prisma, audit };
 }
 
-describe('AdminCommerceController', () => {
+describe('AdminCommerceService', () => {
   it('dibatasi untuk SUPERADMIN', () => {
     expect(Reflect.getMetadata(ROLES_KEY, AdminCommerceController)).toEqual(['SUPERADMIN']);
   });
@@ -25,7 +27,7 @@ describe('AdminCommerceController', () => {
       const s = setup();
       s.prisma.order.aggregate.mockResolvedValue({ _sum: { total: 250000 } });
       const from = new Date('2026-11-01');
-      const res = await s.ctrl.orders({ status: 'PAID' as any, productId: 'p1', from, search: 'inv' });
+      const res = await s.svc.orders({ status: 'PAID' as any, productId: 'p1', from, search: 'inv' });
 
       const where = s.prisma.order.findMany.mock.calls[0][0].where;
       expect(where).toMatchObject({ status: 'PAID', items: { some: { productId: 'p1' } }, createdAt: { gte: from } });
@@ -36,13 +38,13 @@ describe('AdminCommerceController', () => {
 
     it('omzet 0 bila belum ada order PAID', async () => {
       const s = setup();
-      await expect(s.ctrl.orders({})).resolves.toMatchObject({ paidRevenue: 0, total: 0 });
+      await expect(s.svc.orders({})).resolves.toMatchObject({ paidRevenue: 0, total: 0 });
     });
 
     it('404 untuk order yang tidak ada', async () => {
       const s = setup();
       s.prisma.order.findUnique.mockResolvedValue(null);
-      await expect(s.ctrl.order('x')).rejects.toBeInstanceOf(NotFoundException);
+      await expect(s.svc.order('x')).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 
@@ -51,44 +53,44 @@ describe('AdminCommerceController', () => {
 
     it('PERCENT lebih dari 100 ditolak saat dibuat', async () => {
       const s = setup();
-      await expect(s.ctrl.createCoupon(actor, { ...base, value: 101 })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(s.svc.createCoupon(actor, { ...base, value: 101 })).rejects.toBeInstanceOf(BadRequestException);
       expect(s.prisma.coupon.create).not.toHaveBeenCalled();
     });
 
     it('FIXED boleh lebih dari 100', async () => {
       const s = setup();
-      await expect(s.ctrl.createCoupon(actor, { ...base, type: 'FIXED' as any, value: 50000 })).resolves.toMatchObject({ value: 50000 });
+      await expect(s.svc.createCoupon(actor, { ...base, type: 'FIXED' as any, value: 50000 })).resolves.toMatchObject({ value: 50000 });
     });
 
     it('validFrom harus sebelum validUntil', async () => {
       const s = setup();
-      await expect(s.ctrl.createCoupon(actor, { ...base, validFrom: new Date('2027-01-01'), validUntil: new Date('2026-01-01') }))
+      await expect(s.svc.createCoupon(actor, { ...base, validFrom: new Date('2027-01-01'), validUntil: new Date('2026-01-01') }))
         .rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('update menggabungkan nilai lama: ganti FIXED 25000 ke PERCENT ditolak', async () => {
       const s = setup();
       s.prisma.coupon.findUnique.mockResolvedValue({ id: 'c1', type: 'FIXED', value: 25000, validFrom: null, validUntil: null });
-      await expect(s.ctrl.updateCoupon(actor, 'c1', { type: 'PERCENT' as any })).rejects.toThrow('maksimal 100');
+      await expect(s.svc.updateCoupon(actor, 'c1', { type: 'PERCENT' as any })).rejects.toThrow('maksimal 100');
     });
 
     it('update memeriksa rentang tanggal terhadap nilai lama', async () => {
       const s = setup();
       s.prisma.coupon.findUnique.mockResolvedValue({ id: 'c1', type: 'FIXED', value: 1, validFrom: new Date('2027-06-01'), validUntil: null });
-      await expect(s.ctrl.updateCoupon(actor, 'c1', { validUntil: new Date('2027-01-01') })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(s.svc.updateCoupon(actor, 'c1', { validUntil: new Date('2027-01-01') })).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('kupon yang sudah dipakai di order tidak bisa dihapus', async () => {
       const s = setup();
       s.prisma.coupon.findUnique.mockResolvedValue({ id: 'c1', code: 'HEMAT', _count: { orders: 3 } });
-      await expect(s.ctrl.deleteCoupon(actor, 'c1')).rejects.toBeInstanceOf(ConflictException);
+      await expect(s.svc.deleteCoupon(actor, 'c1')).rejects.toBeInstanceOf(ConflictException);
       expect(s.prisma.coupon.delete).not.toHaveBeenCalled();
     });
 
     it('kupon yang belum dipakai dihapus dan dicatat', async () => {
       const s = setup();
       s.prisma.coupon.findUnique.mockResolvedValue({ id: 'c1', code: 'HEMAT', _count: { orders: 0 } });
-      await s.ctrl.deleteCoupon(actor, 'c1');
+      await s.svc.deleteCoupon(actor, 'c1');
       expect(s.prisma.coupon.delete).toHaveBeenCalledWith({ where: { id: 'c1' } });
       expect(s.audit.log).toHaveBeenCalledWith('admin-1', 'coupon.delete', 'Coupon', 'c1', { code: 'HEMAT' });
     });
@@ -96,7 +98,7 @@ describe('AdminCommerceController', () => {
 
   it('audit log: filter aksi memakai awalan', async () => {
     const s = setup();
-    await s.ctrl.auditLogs({ action: 'order.', targetType: 'Order' });
+    await s.svc.auditLogs({ action: 'order.', targetType: 'Order' });
     expect(s.prisma.auditLog.findMany.mock.calls[0][0].where).toEqual({ action: { startsWith: 'order.' }, targetType: 'Order' });
   });
 });
@@ -125,12 +127,4 @@ describe('DTO commerce & users', () => {
     await expect(validate(U.CreateUserDto, { email: '  Budi@Contoh.COM ', name: 'B' })).resolves.toMatchObject({ email: 'budi@contoh.com' });
   });
 
-  it('enum DTO sama dengan enum Prisma', async () => {
-    const E = await import('../generated/prisma/enums.js');
-    const U = await import('./admin-users.dto.js');
-    expect(Object.values(D.OrderStatusDto).sort()).toEqual(Object.values(E.OrderStatus).sort());
-    expect(Object.values(D.CouponTypeDto).sort()).toEqual(Object.values(E.CouponType).sort());
-    expect(Object.values(U.RoleDto).sort()).toEqual(Object.values(E.Role).sort());
-    expect(Object.values(U.EnrollmentStatusDto).sort()).toEqual(Object.values(E.EnrollmentStatus).sort());
-  });
 });

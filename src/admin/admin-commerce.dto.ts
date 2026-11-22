@@ -1,13 +1,12 @@
 import { PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsDate, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
+import { CouponType, OrderStatus } from '../generated/prisma/enums.js';
 import { PageQueryDto } from '../common/pagination.js';
 
-export enum OrderStatusDto { PENDING = 'PENDING', PAID = 'PAID', EXPIRED = 'EXPIRED', FAILED = 'FAILED', REFUNDED = 'REFUNDED' }
-export enum CouponTypeDto { PERCENT = 'PERCENT', FIXED = 'FIXED' }
 
 export class ListOrdersQuery extends PageQueryDto {
-  @IsOptional() @IsEnum(OrderStatusDto) status?: OrderStatusDto;
+  @IsOptional() @IsEnum(OrderStatus) status?: OrderStatus;
   /** Cari di nomor order, email, atau nama pembeli */
   @IsOptional() @IsString() @MaxLength(100) search?: string;
   @IsOptional() @IsUUID() productId?: string;
@@ -18,7 +17,7 @@ export class ListOrdersQuery extends PageQueryDto {
 export class CreateCouponDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
   @Matches(/^[A-Z0-9_-]{3,50}$/) code: string;
-  @IsEnum(CouponTypeDto) type: CouponTypeDto;
+  @IsEnum(CouponType) type: CouponType;
   /** PERCENT: 1–100 (dicek di controller), FIXED: rupiah */
   @IsInt() @Min(1) value: number;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() @Min(1) maxUses?: number | null;

@@ -105,11 +105,4 @@ describe('DTO admin', () => {
     });
   });
 
-  it('enum DTO sama dengan enum Prisma', async () => {
-    const E = await import('../generated/prisma/enums.js');
-    expect(Object.values(D.LessonTypeDto).sort()).toEqual(Object.values(E.LessonType).sort());
-    expect(Object.values(D.BlockTypeDto).sort()).toEqual(Object.values(E.BlockType).sort());
-    expect(Object.values(D.MediaKindDto).sort()).toEqual(Object.values(E.MediaKind).sort());
-    expect(Object.values(D.MediaProviderDto).sort()).toEqual(Object.values(E.MediaProvider).sort());
-  });
 });

@@ -8,6 +8,7 @@ import { AppService } from './app.service.js';
 export class AppController {
   constructor(private readonly appService: AppService) {}
 
+  /** Cek kesehatan: 200 bila API & database siap, 503 bila database tidak terjangkau */
   @Public()
   @Get('health')
   health() {

@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { SIGNABLE_PROVIDERS, StorageService } from '../storage/storage.service.js';
+import { isSignable, StorageService } from '../storage/storage.service.js';
 import { AccessService } from './access.service.js';
 
 /** Umur signed URL: video cukup untuk satu sesi menonton, unduhan & gambar lebih pendek. */
@@ -24,7 +24,7 @@ export class ContentService {
   private async mediaView(asset: MediaRow | null, ttlSec: number) {
     if (!asset) return null;
     const base = { kind: asset.kind, provider: asset.provider, durationSec: asset.durationSec ?? null };
-    if (!(SIGNABLE_PROVIDERS as readonly string[]).includes(asset.provider)) return { ...base, ref: asset.ref };
+    if (!isSignable(asset.provider)) return { ...base, ref: asset.ref };
     const signed = await this.storage.readUrl(asset.ref, ttlSec);
     return { ...base, url: signed.url, expiresAt: signed.expiresAt };
   }
@@ -172,7 +172,7 @@ export class ContentService {
       select: {
         id: true, name: true,
         prompts: {
-          where: { minTier: { lte: Math.min(access.tier, 2_147_483_647) }, ...(access.isAdmin ? {} : { isPublished: true }) },
+          where: { minTier: { lte: access.tier }, ...(access.isAdmin ? {} : { isPublished: true }) },
           orderBy: { position: 'asc' },
           select: { id: true, title: true, description: true, content: true, tags: true, lessonId: true },
         },
@@ -188,12 +188,12 @@ export class ContentService {
       select: {
         id: true, name: true,
         downloads: {
-          where: { minTier: { lte: Math.min(access.tier, 2_147_483_647) }, ...(access.isAdmin ? {} : { isPublished: true }) },
+          where: { minTier: { lte: access.tier }, ...(access.isAdmin ? {} : { isPublished: true }) },
           orderBy: { position: 'asc' },
           select: { id: true, title: true, description: true, asset: { select: { filename: true, mimeType: true, sizeBytes: true } } },
         },
       },
-    }).then((groups) => JSON.parse(JSON.stringify(groups, (_, v) => (typeof v === 'bigint' ? Number(v) : v))));
+    });
   }
 
   async listStyleSheets(user: AuthUser, slug: string) {
@@ -223,7 +223,7 @@ export class ContentService {
     const access = await this.access.resolve(user, d.group.productId);
     if (!access) throw new ForbiddenException('Kamu belum punya akses ke kelas ini.');
     if (access.tier < d.minTier) throw new ForbiddenException('File ini tersedia di paket yang lebih tinggi.');
-    if (!(SIGNABLE_PROVIDERS as readonly string[]).includes(d.asset.provider)) {
+    if (!isSignable(d.asset.provider)) {
       throw new ConflictException('File ini tidak tersimpan di penyimpanan yang bisa diunduh.');
     }
     const filename = d.asset.filename || d.asset.ref.split('/').pop() || 'file';

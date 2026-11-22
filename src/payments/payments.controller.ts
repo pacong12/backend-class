@@ -29,6 +29,7 @@ export class PaymentsController {
     return this.orders.publicQuote(dto);
   }
 
+  /** Buat order & dapatkan payUrl DOKU. Kupon 100% → langsung PAID tanpa DOKU. 409 bila sudah punya akses */
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('checkout')
@@ -36,6 +37,7 @@ export class PaymentsController {
     return this.orders.checkout(dto);
   }
 
+  /** Status order untuk halaman terima kasih setelah kembali dari DOKU */
   @Public()
   @Get('orders/:orderNo/status')
   status(@Param('orderNo') orderNo: string) {
@@ -64,7 +66,7 @@ export class PaymentsController {
       DOKU_NOTIFY_PATH,
       raw,
     );
-    if (!valid) this.log.warn(`Notifikasi DOKU dengan signature tidak valid (request-id ${h['request-id']})`);
+    if (!valid) this.log.warn(`Notifikasi DOKU dengan signature tidak valid (request-id ${String(h['request-id'])})`);
     let payload: unknown;
     try {
       payload = JSON.parse(raw.toString('utf8'));
@@ -77,6 +79,7 @@ export class PaymentsController {
     return result;
   }
 
+  /** Admin: cek status langsung ke DOKU bila notifikasi tidak sampai */
   @Roles('SUPERADMIN')
   @HttpCode(200)
   @Post('admin/orders/:id/reconcile')
@@ -84,6 +87,7 @@ export class PaymentsController {
     return this.orders.reconcile(id);
   }
 
+  /** Admin: tandai order REFUNDED & cabut aksesnya (pengembalian dana dilakukan di dashboard DOKU) */
   @Roles('SUPERADMIN')
   @HttpCode(200)
   @Post('admin/orders/:id/refund')

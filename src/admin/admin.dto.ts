@@ -3,12 +3,9 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsDefined, IsEnum, IsInt, IsOptional, IsString, IsUUID, IsUrl, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
+import { BlockType, LessonType, MediaKind, MediaProvider } from '../generated/prisma/enums.js';
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export enum LessonTypeDto { VIDEO = 'VIDEO', TEXT = 'TEXT' }
-export enum BlockTypeDto { MARKDOWN = 'MARKDOWN', CALLOUT = 'CALLOUT', CODE = 'CODE', IMAGE = 'IMAGE', LINK = 'LINK' }
-export enum MediaKindDto { VIDEO = 'VIDEO', IMAGE = 'IMAGE', FILE = 'FILE' }
-export enum MediaProviderDto { BUNNY = 'BUNNY', VIMEO = 'VIMEO', CLOUDFLARE = 'CLOUDFLARE', S3 = 'S3', R2 = 'R2' }
 
 // ── Produk & paket ──
 export class CreateProductDto {
@@ -44,7 +41,7 @@ export class CreateLessonDto {
   @Matches(SLUG) slug: string;
   @IsString() @MaxLength(200) title: string;
   @IsOptional() @IsString() summary?: string;
-  @IsOptional() @IsEnum(LessonTypeDto) type?: LessonTypeDto;
+  @IsOptional() @IsEnum(LessonType) type?: LessonType;
   @IsOptional() @IsUUID() videoAssetId?: string;
   @IsOptional() @IsInt() @Min(0) durationSec?: number;
   @IsOptional() @IsInt() @Min(1) minTier?: number;
@@ -64,7 +61,7 @@ export class ReorderDto {
 }
 
 export class BlockDto {
-  @IsEnum(BlockTypeDto) type: BlockTypeDto;
+  @IsEnum(BlockType) type: BlockType;
   @IsDefined() content: unknown;
 }
 export class ReplaceBlocksDto {
@@ -82,8 +79,8 @@ export class ReplaceResourcesDto {
 
 // ── Media ──
 export class CreateMediaDto {
-  @IsEnum(MediaKindDto) kind: MediaKindDto;
-  @IsEnum(MediaProviderDto) provider: MediaProviderDto;
+  @IsEnum(MediaKind) kind: MediaKind;
+  @IsEnum(MediaProvider) provider: MediaProvider;
   @IsString() ref: string;
   @IsOptional() @IsString() filename?: string;
   @IsOptional() @IsString() mimeType?: string;
@@ -95,7 +92,7 @@ export class CreateMediaDto {
 export const MAX_UPLOAD_BYTES = 5 * 1024 ** 3;
 
 export class RequestUploadDto {
-  @IsEnum(MediaKindDto) kind: MediaKindDto;
+  @IsEnum(MediaKind) kind: MediaKind;
   @IsString() @MaxLength(200) filename: string;
   /** VIDEO harus video/*, IMAGE harus image/* */
   @Matches(/^[a-z]+\/[a-z0-9.+-]+$/i) mimeType: string;

@@ -2,7 +2,9 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "rules": {
     "typescript/no-explicit-any": "off",
-    "typescript/no-floating-promises": "error"
+    "typescript/no-floating-promises": "error",
+    // DTO di proyek ini hanya pembawa data (tanpa method); spread `{ ...dto, parentId }` ke Prisma memang disengaja.
+    "typescript/no-misused-spread": "off"
   },
   "env": {
     "node": true

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { OrdersService } from './orders.service.js';
+import { describeError } from '../common/errors.js';
 
 @Injectable()
 export class PaymentsJobs {
@@ -18,7 +19,7 @@ export class PaymentsJobs {
       const n = await this.orders.expireStaleOrders();
       if (n) this.log.log(`${n} order kedaluwarsa ditutup`);
     } catch (e) {
-      this.log.error(`Gagal menutup order kedaluwarsa: ${e}`);
+      this.log.error(`Gagal menutup order kedaluwarsa: ${describeError(e)}`);
     } finally {
       this.running = false;
     }

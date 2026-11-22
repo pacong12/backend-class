@@ -50,7 +50,7 @@ describe('ContentService – akses lesson (via setProgress)', () => {
   it('SUPERADMIN bisa membuka lesson draf', async () => {
     const s = setup();
     s.prisma.lesson.findUnique.mockResolvedValue(lessonRow({ isPublished: false }));
-    s.access.resolve.mockResolvedValue({ tier: Number.MAX_SAFE_INTEGER, isAdmin: true });
+    s.access.resolve.mockResolvedValue({ tier: 2_147_483_647, isAdmin: true });
     s.prisma.lessonProgress.upsert.mockResolvedValue({ completedAt: new Date(), lastPositionSec: 0 });
     await expect(open(s, admin)).resolves.toMatchObject({ completed: true });
   });

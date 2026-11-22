@@ -1,16 +1,8 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsDate, IsOptional } from 'class-validator';
 import { Roles } from '../common/decorators.js';
+import { StatsQuery } from './admin-stats.dto.js';
 import { AdminStatsService } from './admin-stats.service.js';
-
-export class StatsQuery {
-  /** Default: 30 hari sebelum `to` */
-  @IsOptional() @Type(() => Date) @IsDate() from?: Date;
-  /** Default: sekarang */
-  @IsOptional() @Type(() => Date) @IsDate() to?: Date;
-}
 
 @ApiTags('Admin · statistik')
 @ApiBearerAuth()
@@ -19,6 +11,7 @@ export class StatsQuery {
 export class AdminStatsController {
   constructor(private readonly stats: AdminStatsService) {}
 
+  /** Ringkasan penjualan & member untuk dashboard (default 30 hari terakhir, harian menurut APP_TIMEZONE) */
   @Get()
   summary(@Query() q: StatsQuery) {
     return this.stats.summary(q);

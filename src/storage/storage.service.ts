@@ -10,7 +10,8 @@ export interface SignedUrl {
 }
 
 /** Provider yang file-nya kita simpan sendiri dan bisa dibuatkan signed URL. */
-export const SIGNABLE_PROVIDERS = ['R2', 'S3'] as const;
+export const SIGNABLE_PROVIDERS: readonly string[] = ['R2', 'S3'];
+export const isSignable = (provider: string) => SIGNABLE_PROVIDERS.includes(provider);
 
 /**
  * Cloudflare R2 (kompatibel S3). Bucket bersifat privat; semua akses lewat signed URL berumur pendek,
