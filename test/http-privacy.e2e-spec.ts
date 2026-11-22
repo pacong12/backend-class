@@ -1,4 +1,4 @@
-import { cleanup, createCourse, createTestApp, createUser, dokuNotify, email, login, PASSWORD, slug, TAG, trackUser, type TestApp } from './support/app.js';
+import { cleanup, createCourse, createTestApp, createUser, dokuNotify, email, login, PASSWORD, randomPassword, slug, TAG, trackUser, type TestApp } from './support/app.js';
 
 let t: TestApp;
 beforeAll(async () => (t = await createTestApp()));
@@ -30,7 +30,7 @@ describe('Standar HTTP (RFC 9110 / 6750 / 9457)', () => {
   it('body bukan JSON → 415; JSON rusak → 400; field asing → 400 dengan daftar errors', async () => {
     await t.http().post('/api/auth/login').set('Content-Type', 'text/plain').send('x').expect(415);
     await t.http().post('/api/auth/login').set('Content-Type', 'application/json').send('{"email":').expect(400);
-    const res = await t.http().post('/api/auth/login').send({ email: 'a@b.com', password: 'x', role: 'SUPERADMIN' }).expect(400);
+    const res = await t.http().post('/api/auth/login').send({ email: 'a@b.com', password: randomPassword(), role: 'SUPERADMIN' }).expect(400);
     expect(res.body.errors).toEqual(expect.arrayContaining([expect.stringMatching(/role/)]));
   });
 
@@ -60,7 +60,7 @@ describe('Hak data pribadi (UU PDP)', () => {
     const exported = await t.http().get('/api/auth/me/data').set(auth).expect(200);
     expect(exported.body).toMatchObject({ email: buyer, orders: [expect.objectContaining({ orderNo: order.orderNo })] });
 
-    await t.http().post('/api/auth/me/delete').set(auth).send({ password: 'salah' }).expect(401);
+    await t.http().post('/api/auth/me/delete').set(auth).send({ password: randomPassword() }).expect(401);
     await t.http().post('/api/auth/me/delete').set(auth).send({ password: PASSWORD }).expect(204);
 
     // Cari identitas pembeli di semua tabel yang pernah menyimpannya

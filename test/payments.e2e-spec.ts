@@ -1,4 +1,4 @@
-import { cleanup, createCourse, createTestApp, createUser, dokuNotify, email, slug, TAG, type TestApp } from './support/app.js';
+import { cleanup, createCourse, createTestApp, createUser, dokuNotify, email, PASSWORD, slug, TAG, type TestApp } from './support/app.js';
 
 let t: TestApp;
 let course: Awaited<ReturnType<typeof createCourse>>;
@@ -8,7 +8,7 @@ beforeAll(async () => {
   t = await createTestApp();
   course = await createCourse(t, 'bayar');
   await createUser(t, 'admin-bayar', 'SUPERADMIN');
-  admin = (await t.http().post('/api/auth/login').send({ email: email('admin-bayar'), password: 'e2e-password-123' })).body.accessToken;
+  admin = (await t.http().post('/api/auth/login').send({ email: email('admin-bayar'), password: PASSWORD })).body.accessToken;
 });
 afterAll(async () => {
   await cleanup(t);

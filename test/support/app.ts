@@ -59,7 +59,9 @@ function withRandomIp(agent: Agent): HttpClient {
 }
 
 // ───────── Data uji ─────────
-export const PASSWORD = 'e2e-password-123';
+/** Password uji dibuat acak per run (tidak ada password tertulis di repo). */
+export const randomPassword = () => `pw-${randomBytes(12).toString('base64url')}`;
+export const PASSWORD = randomPassword();
 
 export async function createUser(t: TestApp, name: string, role: 'USER' | 'SUPERADMIN' = 'USER') {
   return t.prisma.user.create({ data: { email: email(name), name, role, passwordHash: await argon2.hash(PASSWORD) } });
