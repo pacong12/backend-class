@@ -4,7 +4,9 @@ import * as argon2 from 'argon2';
 import { randomBytes } from 'node:crypto';
 import { AuthService } from '../auth/auth.service.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { frontendUrl } from '../common/urls.js';
 import { MailService } from '../mail/mail.service.js';
+import { accessGranted } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DokuClient } from './doku.client.js';
 import type { CheckoutDto } from './payments.dto.js';
@@ -94,7 +96,7 @@ export class OrdersService {
         invoiceNumber: payment.invoiceNo,
         amount: total,
         dueMinutes: DUE_MINUTES,
-        callbackUrl: `${this.config.get('CHECKOUT_RETURN_URL') || this.config.get('FRONTEND_URL') || ''}?order=${orderNo}`,
+        callbackUrl: `${this.config.get<string>('CHECKOUT_RETURN_URL')?.trim() || frontendUrl(this.config)}?order=${orderNo}`,
         notificationUrl: this.notificationUrl(),
         customer: { name: order.buyerName, email, phone: order.buyerPhone },
         lineItems: discount
@@ -247,17 +249,12 @@ export class OrdersService {
     if (!outcome) return false;
 
     const { user, isNewUser, order } = outcome;
-    const titles = order.items.map((i) => i.product.title).join(', ');
-    const appUrl = this.config.get('FRONTEND_URL') ?? '';
-    if (isNewUser) {
-      const token = await this.auth.createPasswordToken(user.id, 72);
-      await this.mail.send(user.email, `Akses kelas: ${titles}`,
-        `Halo ${user.name}, pembayaran ${order.orderNo} sudah kami terima.\n` +
-        `Buat password untuk masuk (berlaku 72 jam): ${appUrl}/atur-password?token=${token}`);
-    } else {
-      await this.mail.send(user.email, `Akses kelas: ${titles}`,
-        `Halo ${user.name}, pembayaran ${order.orderNo} sudah kami terima. Masuk dengan akun kamu di ${appUrl}`);
-    }
+    const appUrl = frontendUrl(this.config);
+    const setPasswordUrl = isNewUser ? `${appUrl}/atur-password?token=${await this.auth.createPasswordToken(user.id, 72)}` : undefined;
+    await this.mail.send(user.email, accessGranted({
+      brand: this.mail.brand, name: user.name, orderNo: order.orderNo,
+      products: order.items.map((i) => i.product.title), setPasswordUrl, loginUrl: `${appUrl}/masuk`,
+    }));
     return true;
   }
 

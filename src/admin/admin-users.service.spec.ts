@@ -17,7 +17,7 @@ function setup() {
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
   };
   const auth = { hashPassword: vi.fn().mockResolvedValue('hash'), createPasswordToken: vi.fn().mockResolvedValue('tok123') };
-  const mail = { send: vi.fn() };
+  const mail = { send: vi.fn().mockResolvedValue(true), brand: 'Kelas Uji' };
   const audit = { log: vi.fn() };
   const config = { get: vi.fn().mockReturnValue('https://kelas.test') };
   const service = new AdminUsersService(prisma as any, auth as any, mail as any, audit as any, config as any);
@@ -96,7 +96,17 @@ describe('AdminUsersService.create', () => {
     expect(s.auth.hashPassword.mock.calls[0][0]).toMatch(/^[0-9a-f]{64}$/);
     expect(s.auth.createPasswordToken).toHaveBeenCalledWith('u9', 72);
     expect(s.mail.send).toHaveBeenCalledOnce();
-    expect(res.setupLink).toBe('https://kelas.test/atur-password?token=tok123');
+    expect(s.mail.send.mock.calls[0][1].text).toContain('https://kelas.test/atur-password?token=tok123');
+    // Email terkirim → tautan tidak ikut dikembalikan ke admin
+    expect(res).toMatchObject({ emailSent: true, setupLink: null });
+  });
+
+  it('email gagal terkirim → tautan dikembalikan agar bisa dibagikan manual', async () => {
+    const s = setup();
+    s.prisma.user.create.mockResolvedValue({ id: 'u9', role: 'USER' });
+    s.mail.send.mockResolvedValue(false);
+    const res = await s.service.create(actor, { email: 'baru@a.com', name: 'B' });
+    expect(res).toMatchObject({ emailSent: false, setupLink: 'https://kelas.test/atur-password?token=tok123' });
   });
 
   it('sendSetupEmail=false tidak mengirim email, tapi tautan tetap dikembalikan', async () => {
@@ -104,6 +114,7 @@ describe('AdminUsersService.create', () => {
     s.prisma.user.create.mockResolvedValue({ id: 'u9', role: 'USER' });
     const res = await s.service.create(actor, { email: 'baru@a.com', name: 'B', sendSetupEmail: false });
     expect(s.mail.send).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ emailSent: false });
     expect(res.setupLink).toContain('token=tok123');
   });
 

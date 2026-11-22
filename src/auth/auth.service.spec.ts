@@ -14,7 +14,7 @@ function setup() {
   };
   const jwt = { signAsync: vi.fn().mockResolvedValue('access.jwt') };
   const config = { get: vi.fn((k: string) => (k === 'FRONTEND_URL' ? 'https://kelas.test, https://admin.kelas.test' : undefined)) };
-  const mail = { send: vi.fn() };
+  const mail = { send: vi.fn().mockResolvedValue(true), brand: 'Kelas Uji' };
   const service = new AuthService(prisma as any, jwt as any, config as any, mail as any);
   return { service, prisma, jwt, mail };
 }
@@ -182,7 +182,8 @@ describe('AuthService', () => {
       expect(exp - Date.now()).toBeGreaterThan(1.9 * 3_600_000);
       expect(exp - Date.now()).toBeLessThanOrEqual(2 * 3_600_000);
       expect(mail.send.mock.calls[0][0]).toBe('budi@a.com');
-      expect(mail.send.mock.calls[0][2]).toMatch(/^Halo Budi, .*https:\/\/kelas\.test\/atur-password\?token=[A-Za-z0-9_-]{43}\n/);
+      expect(mail.send.mock.calls[0][1].text).toMatch(/https:\/\/kelas\.test\/atur-password\?token=[A-Za-z0-9_-]{43}\n/);
+      expect(mail.send.mock.calls[0][1].subject).toBe('Atur ulang password');
     });
 
     it('jeda 1 menit: permintaan berulang tidak mengirim email lagi', async () => {

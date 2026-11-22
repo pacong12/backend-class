@@ -6,7 +6,9 @@ import type { AuthUser } from '../common/decorators.js';
 import { paged, pageArgs } from '../common/pagination.js';
 import { mapPrismaErrors } from '../common/prisma-errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { frontendUrl } from '../common/urls.js';
 import { MailService } from '../mail/mail.service.js';
+import { accountCreated, passwordReset } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type * as D from './admin-users.dto.js';
 import { AuditService } from './audit.service.js';
@@ -69,8 +71,8 @@ export class AdminUsersService {
         select: USER_LIST_SELECT,
       }));
     await this.audit.log(actor.id, 'user.create', 'User', user.id, { role: user.role });
-    const setupLink = await this.issuePasswordLink(user.id, dto.sendSetupEmail ?? true, 'setup');
-    return { ...user, setupLink };
+    const { emailSent, link } = await this.issuePasswordLink(user.id, dto.sendSetupEmail ?? true, 'setup');
+    return { ...user, emailSent, setupLink: link };
   }
 
   async update(actor: AuthUser, id: string, dto: D.UpdateUserDto) {
@@ -102,9 +104,9 @@ export class AdminUsersService {
   async sendPasswordReset(actor: AuthUser, id: string) {
     const exists = await this.prisma.user.count({ where: { id } });
     if (!exists) throw new NotFoundException('User tidak ditemukan.');
-    const link = await this.issuePasswordLink(id, true, 'reset');
-    await this.audit.log(actor.id, 'user.passwordReset', 'User', id);
-    return { sent: true, link };
+    const { emailSent, link } = await this.issuePasswordLink(id, true, 'reset');
+    await this.audit.log(actor.id, 'user.passwordReset', 'User', id, { emailSent });
+    return { emailSent, link };
   }
 
   async revokeSessions(actor: AuthUser, id: string) {
@@ -113,19 +115,25 @@ export class AdminUsersService {
     return { revoked: r.count };
   }
 
-  /** Membuat token atur password; mengirim email bila diminta. Tautan dikembalikan agar admin bisa membagikannya manual. */
+  /**
+   * Membuat token atur password dan mengirimnya lewat email bila diminta.
+   * Tautan hanya dikembalikan ke admin bila email TIDAK terkirim (supaya bisa dibagikan manual);
+   * bila email terkirim, tautan cukup ada di inbox pemilik akun.
+   */
   private async issuePasswordLink(userId: string, sendEmail: boolean, kind: 'setup' | 'reset') {
-    const token = await this.auth.createPasswordToken(userId, kind === 'setup' ? 72 : 2);
-    const link = `${this.config.get('FRONTEND_URL') ?? ''}/atur-password?token=${token}`;
+    const hours = kind === 'setup' ? 72 : 2;
+    const token = await this.auth.createPasswordToken(userId, hours);
+    const link = `${frontendUrl(this.config)}/atur-password?token=${token}`;
+    let emailSent = false;
     if (sendEmail) {
       const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, name: true } });
-      await this.mail.send(
+      const brand = this.mail.brand;
+      emailSent = await this.mail.send(
         user.email,
-        kind === 'setup' ? 'Akun kelas kamu sudah dibuat' : 'Atur ulang password',
-        `Halo ${user.name}, buat password baru lewat tautan ini (berlaku ${kind === 'setup' ? '72' : '2'} jam): ${link}`,
+        kind === 'setup' ? accountCreated({ brand, name: user.name, setPasswordUrl: link }) : passwordReset({ brand, name: user.name, url: link, hours }),
       );
     }
-    return link;
+    return { emailSent, link: emailSent ? null : link };
   }
 
   // ───────── Enrollment ─────────

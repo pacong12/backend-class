@@ -4,6 +4,7 @@ const base = { DATABASE_URL: 'postgresql://u@localhost:5432/db', JWT_ACCESS_SECR
 const prod = {
   ...base, NODE_ENV: 'production', FRONTEND_URL: 'https://kelas.id', APP_URL: 'https://api.kelas.id',
   DOKU_BASE_URL: 'https://api.doku.com', DOKU_CLIENT_ID: 'BRN-1', DOKU_SECRET_KEY: 'SK-1',
+  RESEND_API_KEY: 're_123', MAIL_FROM: 'Formatngedit <kelas@formatngedit.my.id>',
 };
 
 describe('validateEnv', () => {
@@ -23,6 +24,7 @@ describe('validateEnv', () => {
     ['PORT tidak valid', { ...base, PORT: 'abc' }, 'PORT'],
     ['DOKU_BASE_URL bukan https', { ...base, DOKU_BASE_URL: 'http://api.doku.com' }, 'DOKU_BASE_URL'],
     ['FRONTEND_URL berisi URL rusak', { ...base, FRONTEND_URL: 'https://ok.id,bukan url' }, 'bukan url'],
+    ['MAIL_FROM bukan email', { ...base, MAIL_FROM: 'Formatngedit' }, 'MAIL_FROM'],
   ])('menolak %s', (_, env, msg) => {
     expect(() => validateEnv(env)).toThrow(msg);
   });
@@ -32,6 +34,7 @@ describe('validateEnv', () => {
     ['APP_URL http', { APP_URL: 'http://api.kelas.id' }, 'APP_URL'],
     ['tanpa kredensial DOKU', { DOKU_SECRET_KEY: '' }, 'DOKU_CLIENT_ID dan DOKU_SECRET_KEY'],
     ['DOKU masih sandbox', { DOKU_BASE_URL: 'https://api-sandbox.doku.com' }, 'sandbox'],
+    ['tanpa API key Resend', { RESEND_API_KEY: '' }, 'RESEND_API_KEY'],
   ])('produksi: menolak %s', (_, over, msg) => {
     expect(() => validateEnv({ ...prod, ...over })).toThrow(msg);
   });

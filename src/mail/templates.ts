@@ -1,0 +1,49 @@
+/** Template email (Bahasa Indonesia). Setiap email punya versi HTML dan teks biasa. */
+export interface MailMessage {
+  subject: string;
+  text: string;
+  html: string;
+}
+
+const esc = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+function layout(brand: string, bodyHtml: string) {
+  return `<!doctype html><html lang="id"><body style="margin:0;padding:24px;background:#f6f6f9;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#2b2a33">
+<table role="presentation" width="100%" style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;padding:28px">
+<tr><td style="font-size:15px;line-height:1.6">${bodyHtml}
+<p style="margin-top:28px;font-size:12px;color:#6e6c78">${esc(brand)}</p></td></tr></table></body></html>`;
+}
+
+const button = (url: string, label: string) =>
+  `<p style="margin:24px 0"><a href="${esc(url)}" style="background:#2e2d36;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;display:inline-block;font-weight:600">${esc(label)}</a></p>
+<p style="font-size:12px;color:#6e6c78;word-break:break-all">Bila tombol tidak bisa diklik, salin tautan ini: ${esc(url)}</p>`;
+
+export function accessGranted(p: { brand: string; name: string; orderNo: string; products: string[]; setPasswordUrl?: string; loginUrl: string }): MailMessage {
+  const list = p.products.join(', ');
+  const subject = `Akses kelas: ${list}`;
+  const next = p.setPasswordUrl
+    ? { text: `Buat password untuk masuk (tautan berlaku 72 jam):\n${p.setPasswordUrl}`, html: button(p.setPasswordUrl, 'Buat password & masuk kelas') + '<p>Tautan berlaku 72 jam.</p>' }
+    : { text: `Masuk dengan akun kamu di ${p.loginUrl}`, html: button(p.loginUrl, 'Masuk ke kelas') };
+  return {
+    subject,
+    text: `Halo ${p.name},\n\nPembayaran ${p.orderNo} sudah kami terima. Kamu sekarang punya akses ke: ${list}.\n\n${next.text}\n\n${p.brand}`,
+    html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Pembayaran <b>${esc(p.orderNo)}</b> sudah kami terima. Kamu sekarang punya akses ke: <b>${esc(list)}</b>.</p>${next.html}`),
+  };
+}
+
+export function accountCreated(p: { brand: string; name: string; setPasswordUrl: string }): MailMessage {
+  return {
+    subject: 'Akun kelas kamu sudah dibuat',
+    text: `Halo ${p.name},\n\nAkun kelas kamu sudah dibuat. Buat password lewat tautan ini (berlaku 72 jam):\n${p.setPasswordUrl}\n\n${p.brand}`,
+    html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Akun kelas kamu sudah dibuat.</p>${button(p.setPasswordUrl, 'Buat password')}<p>Tautan berlaku 72 jam.</p>`),
+  };
+}
+
+export function passwordReset(p: { brand: string; name: string; url: string; hours: number }): MailMessage {
+  return {
+    subject: 'Atur ulang password',
+    text: `Halo ${p.name},\n\nKlik tautan ini untuk membuat password baru (berlaku ${p.hours} jam):\n${p.url}\n\nAbaikan email ini bila kamu tidak memintanya.\n\n${p.brand}`,
+    html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Klik tombol di bawah untuk membuat password baru.</p>${button(p.url, 'Buat password baru')}<p>Tautan berlaku ${p.hours} jam. Abaikan email ini bila kamu tidak memintanya.</p>`),
+  };
+}

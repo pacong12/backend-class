@@ -3,7 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
+import { frontendUrl } from '../common/urls.js';
 import { MailService } from '../mail/mail.service.js';
+import { passwordReset } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -76,11 +78,8 @@ export class AuthService {
     });
     if (recent > 0) return;
     const token = await this.createPasswordToken(user.id, 2);
-    const link = `${this.config.get('FRONTEND_URL')?.split(',')[0]?.trim() ?? ''}/atur-password?token=${token}`;
-    await this.mail.send(user.email, 'Atur ulang password',
-      `Halo ${user.name}, klik tautan ini untuk membuat password baru (berlaku 2 jam): ${link}
-` +
-      'Abaikan email ini bila kamu tidak memintanya.');
+    const url = `${frontendUrl(this.config)}/atur-password?token=${token}`;
+    await this.mail.send(user.email, passwordReset({ brand: this.mail.brand, name: user.name, url, hours: 2 }));
   }
 
   /** Token sekali pakai untuk atur password pertama (setelah bayar) atau reset. Mengembalikan token mentah. */

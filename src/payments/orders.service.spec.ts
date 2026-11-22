@@ -36,8 +36,8 @@ function setup(env: Record<string, string> = {}) {
     checkStatus: vi.fn(),
   };
   const auth = { createPasswordToken: vi.fn().mockResolvedValue('set-pw-token') };
-  const mail = { send: vi.fn() };
-  const values: Record<string, string> = { FRONTEND_URL: 'https://kelas.test', CHECKOUT_RETURN_URL: 'https://kelas.test/selesai', APP_URL: 'http://localhost:3000', ...env };
+  const mail = { send: vi.fn().mockResolvedValue(true), brand: 'Kelas Uji' };
+  const values: Record<string, string> = { FRONTEND_URL: 'https://kelas.test, https://admin.kelas.test', CHECKOUT_RETURN_URL: 'https://kelas.test/selesai', APP_URL: 'http://localhost:3000', ...env };
   const config = { get: (k: string) => values[k] };
   const service = new OrdersService(prisma as any, doku as any, auth as any, mail as any, config as any);
   return { service, prisma, tx, doku, auth, mail };
@@ -290,7 +290,10 @@ describe('OrdersService.fulfill', () => {
     expect(s.tx.coupon.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { usedCount: { increment: 1 } } });
     expect(s.tx.payment.updateMany.mock.calls[0][0]).toMatchObject({ where: { orderId: 'o1', status: { not: 'SUCCESS' } }, data: { status: 'SUCCESS', method: 'QRIS' } });
     expect(s.auth.createPasswordToken).toHaveBeenCalledWith('new-user', 72);
-    expect(s.mail.send.mock.calls[0][2]).toContain('https://kelas.test/atur-password?token=set-pw-token');
+    const msg = s.mail.send.mock.calls[0][1];
+    expect(msg.text).toContain('https://kelas.test/atur-password?token=set-pw-token');
+    expect(msg.html).toContain('https://kelas.test/atur-password?token=set-pw-token');
+    expect(msg.subject).toBe('Akses kelas: Kelas AI');
   });
 
   it('pembeli lama: tidak dibuatkan akun atau tautan password baru', async () => {
@@ -301,7 +304,8 @@ describe('OrdersService.fulfill', () => {
     expect(s.tx.user.create).not.toHaveBeenCalled();
     expect(s.tx.order.update).not.toHaveBeenCalled();
     expect(s.auth.createPasswordToken).not.toHaveBeenCalled();
-    expect(s.mail.send.mock.calls[0][2]).not.toContain('atur-password');
+    expect(s.mail.send.mock.calls[0][1].text).not.toContain('atur-password');
+    expect(s.mail.send.mock.calls[0][1].text).toContain('https://kelas.test/masuk');
   });
 
   it('tier aktif yang lebih tinggi tidak diturunkan', async () => {

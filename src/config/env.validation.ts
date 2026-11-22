@@ -24,11 +24,16 @@ export function validateEnv(env: Record<string, unknown>) {
     if (!isUrl(origin)) errors.push(`FRONTEND_URL berisi URL tidak valid: ${origin}`);
   }
 
+  if (get('MAIL_FROM') && !/^(.+<)?[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>?$/.test(get('MAIL_FROM'))) {
+    errors.push('MAIL_FROM harus alamat email, mis. "Nama <kelas@domain.com>"');
+  }
+
   if (get('NODE_ENV') === 'production') {
     if (!get('FRONTEND_URL')) errors.push('FRONTEND_URL wajib di produksi (dipakai untuk CORS)');
     if (!isUrl(get('APP_URL'), true)) errors.push('APP_URL wajib URL https di produksi (dipakai untuk notifikasi DOKU)');
     if (!get('DOKU_CLIENT_ID') || !get('DOKU_SECRET_KEY')) errors.push('DOKU_CLIENT_ID dan DOKU_SECRET_KEY wajib di produksi');
     if (get('DOKU_BASE_URL').includes('sandbox')) errors.push('DOKU_BASE_URL masih sandbox di produksi');
+    if (!get('RESEND_API_KEY') || !get('MAIL_FROM')) errors.push('RESEND_API_KEY dan MAIL_FROM wajib di produksi (email akses pembeli)');
   }
 
   if (errors.length) throw new Error(`Konfigurasi .env tidak valid:\n  - ${errors.join('\n  - ')}`);
