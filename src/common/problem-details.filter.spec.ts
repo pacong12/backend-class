@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ProblemDetailsFilter, statusTitle } from './problem-details.filter.js';
+import { requestContext } from './request-context.js';
 import { TooManyAttemptsException } from './too-many-attempts.exception.js';
 import { requireJson } from './require-json.middleware.js';
 
@@ -41,6 +42,11 @@ describe('ProblemDetailsFilter (RFC 9457)', () => {
     expect(res.statusCode).toBe(429);
     expect(res.headers['Retry-After']).toBe('840');
     expect(res.body.title).toBe('Too Many Requests');
+  });
+
+  it('requestId ikut di body error supaya bisa dilaporkan pembeli', () => {
+    const res = requestContext.run({ requestId: 'req-xyz' }, () => run(new NotFoundException('x')));
+    expect(res.body.requestId).toBe('req-xyz');
   });
 
   it('pesan validasi masuk ke ekstensi errors', () => {
