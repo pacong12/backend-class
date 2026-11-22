@@ -19,16 +19,71 @@ const button = (url: string, label: string) =>
   `<p style="margin:24px 0"><a href="${esc(url)}" style="background:#2e2d36;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;display:inline-block;font-weight:600">${esc(label)}</a></p>
 <p style="font-size:12px;color:#6e6c78;word-break:break-all">Bila tombol tidak bisa diklik, salin tautan ini: ${esc(url)}</p>`;
 
-export function accessGranted(p: { brand: string; name: string; orderNo: string; products: string[]; setPasswordUrl?: string; loginUrl: string }): MailMessage {
-  const list = p.products.join(', ');
-  const subject = `Akses kelas: ${list}`;
+/** Rincian pembayaran yang ditampilkan di email akses kelas. */
+export interface Receipt {
+  orderNo: string;
+  items: { title: string; plan: string; price: number }[];
+  subtotal: number;
+  discount: number;
+  total: number;
+  /** Kode channel DOKU (mis. VIRTUAL_ACCOUNT_BCA), 'FREE' untuk kupon 100% */
+  method: string | null;
+  paidAt: Date;
+  timeZone: string;
+}
+
+export const rupiah = (n: number) =>
+  new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
+
+/** "23 November 2026 pukul 00.30 WIB" */
+export const tanggalWaktu = (d: Date, timeZone: string) =>
+  new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone, timeZoneName: 'short' }).format(d);
+
+const METHOD_LABELS: Record<string, string> = {
+  FREE: 'Gratis (kupon)', QRIS: 'QRIS', CREDIT_CARD: 'Kartu kredit',
+  EMONEY_OVO: 'OVO', EMONEY_SHOPEE_PAY: 'ShopeePay', EMONEY_DOKU: 'DOKU Wallet', EMONEY_DANA: 'DANA',
+};
+
+/** Kode channel DOKU → nama yang dikenal pembeli, mis. VIRTUAL_ACCOUNT_BANK_MANDIRI → "Virtual Account Mandiri". */
+export function paymentMethodLabel(method: string | null) {
+  if (!method) return '-';
+  if (METHOD_LABELS[method]) return METHOD_LABELS[method];
+  const va = /^VIRTUAL_ACCOUNT_(?:BANK_)?(.+)$/.exec(method);
+  const words = (va ? va[1] : method).split('_').map((w) => (w.length <= 4 ? w : w[0] + w.slice(1).toLowerCase()));
+  return `${va ? 'Virtual Account ' : ''}${words.join(' ')}`;
+}
+
+function receiptText(r: Receipt) {
+  const lines = r.items.map((i) => `- ${i.title} (paket ${i.plan}): ${rupiah(i.price)}`);
+  if (r.discount) lines.push(`Subtotal: ${rupiah(r.subtotal)}`, `Diskon: -${rupiah(r.discount)}`);
+  lines.push(`Total dibayar: ${rupiah(r.total)}`, `Metode: ${paymentMethodLabel(r.method)}`, `Waktu: ${tanggalWaktu(r.paidAt, r.timeZone)}`);
+  return `Rincian pembayaran ${r.orderNo}\n${lines.join('\n')}`;
+}
+
+function receiptHtml(r: Receipt) {
+  const row = (label: string, value: string, bold = false) =>
+    `<tr><td style="padding:6px 0;color:#4a4855">${label}</td><td style="padding:6px 0;text-align:right${bold ? ';font-weight:700' : ''}">${value}</td></tr>`;
+  const rows = [
+    ...r.items.map((i) => row(`${esc(i.title)}<br><span style="font-size:12px;color:#6e6c78">Paket ${esc(i.plan)}</span>`, esc(rupiah(i.price)))),
+    ...(r.discount ? [row('Subtotal', esc(rupiah(r.subtotal))), row('Diskon', `-${esc(rupiah(r.discount))}`)] : []),
+    row('Total dibayar', esc(rupiah(r.total)), true),
+    row('Metode', esc(paymentMethodLabel(r.method))),
+    row('Waktu', esc(tanggalWaktu(r.paidAt, r.timeZone))),
+  ];
+  return `<p style="margin:20px 0 4px;font-weight:600">Rincian pembayaran ${esc(r.orderNo)}</p>
+<table role="presentation" width="100%" style="border-top:1px solid #e5e4eb;font-size:14px">${rows.join('')}</table>`;
+}
+
+/** Email setelah pembayaran lunas: akses kelas + bukti pembayaran. */
+export function accessGranted(p: { brand: string; name: string; receipt: Receipt; setPasswordUrl?: string; loginUrl: string }): MailMessage {
+  const list = p.receipt.items.map((i) => i.title).join(', ');
   const next = p.setPasswordUrl
     ? { text: `Buat password untuk masuk (tautan berlaku 72 jam):\n${p.setPasswordUrl}`, html: button(p.setPasswordUrl, 'Buat password & masuk kelas') + '<p>Tautan berlaku 72 jam.</p>' }
     : { text: `Masuk dengan akun kamu di ${p.loginUrl}`, html: button(p.loginUrl, 'Masuk ke kelas') };
   return {
-    subject,
-    text: `Halo ${p.name},\n\nPembayaran ${p.orderNo} sudah kami terima. Kamu sekarang punya akses ke: ${list}.\n\n${next.text}\n\n${p.brand}`,
-    html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Pembayaran <b>${esc(p.orderNo)}</b> sudah kami terima. Kamu sekarang punya akses ke: <b>${esc(list)}</b>.</p>${next.html}`),
+    subject: `Pembayaran diterima — akses kelas: ${list}`,
+    text: `Halo ${p.name},\n\nPembayaran ${p.receipt.orderNo} sudah kami terima. Kamu sekarang punya akses ke: ${list}.\n\n${next.text}\n\n${receiptText(p.receipt)}\n\n${p.brand}`,
+    html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Pembayaran <b>${esc(p.receipt.orderNo)}</b> sudah kami terima. Kamu sekarang punya akses ke: <b>${esc(list)}</b>.</p>${next.html}${receiptHtml(p.receipt)}`),
   };
 }
 

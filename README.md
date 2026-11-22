@@ -74,6 +74,9 @@ Mengikuti RFC 9110 (status HTTP) dan RFC 9457 (format error). Semua error berben
   "errors": ["slug must match ..."] }
 ```
 
+Setiap respons membawa header `X-Request-Id` (juga `requestId` di body error). Minta pembeli/frontend
+menyertakan ID ini saat melapor masalah; cari ID yang sama di log server untuk melihat seluruh jejaknya.
+
 | Status | Arti |
 |---|---|
 | 200 / 201 / 204 | Berhasil / data baru dibuat / berhasil tanpa isi |

@@ -1,5 +1,5 @@
 import { MailService } from './mail.service.js';
-import { accessGranted, accountCreated, passwordReset } from './templates.js';
+import { accessGranted, accountCreated, passwordReset, paymentMethodLabel, rupiah, tanggalWaktu, type Receipt } from './templates.js';
 
 const msg = { subject: 'Halo', text: 'isi', html: '<p>isi</p>' };
 
@@ -55,18 +55,58 @@ describe('MailService (Resend)', () => {
 });
 
 describe('Template email', () => {
+  const receipt = (over: Partial<Receipt> = {}): Receipt => ({
+    orderNo: 'INV-1', items: [{ title: 'Kelas AI', plan: 'Pro', price: 300000 }, { title: 'Kelas Pro', plan: 'Dasar', price: 150000 }],
+    subtotal: 450000, discount: 0, total: 450000, method: 'VIRTUAL_ACCOUNT_BCA', paidAt: new Date('2026-11-22T17:30:00Z'), timeZone: 'Asia/Jakarta', ...over,
+  });
+
   it('akses pembeli baru: tombol atur password, teks & HTML', () => {
-    const m = accessGranted({ brand: 'B', name: 'Budi', orderNo: 'INV-1', products: ['Kelas AI', 'Kelas Pro'], setPasswordUrl: 'https://k.id/atur-password?token=t', loginUrl: 'https://k.id/masuk' });
-    expect(m.subject).toBe('Akses kelas: Kelas AI, Kelas Pro');
+    const m = accessGranted({ brand: 'B', name: 'Budi', receipt: receipt(), setPasswordUrl: 'https://k.id/atur-password?token=t', loginUrl: 'https://k.id/masuk' });
+    expect(m.subject).toBe('Pembayaran diterima — akses kelas: Kelas AI, Kelas Pro');
     expect(m.text).toContain('https://k.id/atur-password?token=t');
     expect(m.html).toContain('href="https://k.id/atur-password?token=t"');
     expect(m.text).not.toContain('/masuk');
   });
 
   it('akses pembeli lama: tombol masuk, tanpa tautan password', () => {
-    const m = accessGranted({ brand: 'B', name: 'Budi', orderNo: 'INV-1', products: ['Kelas AI'], loginUrl: 'https://k.id/masuk' });
+    const m = accessGranted({ brand: 'B', name: 'Budi', receipt: receipt(), loginUrl: 'https://k.id/masuk' });
     expect(m.html).toContain('href="https://k.id/masuk"');
     expect(m.text).not.toContain('atur-password');
+  });
+
+  it('bukti pembayaran: item, total, metode, waktu dalam WIB', () => {
+    const m = accessGranted({ brand: 'B', name: 'Budi', receipt: receipt(), loginUrl: 'https://k.id/masuk' });
+    for (const out of [m.text, m.html]) {
+      expect(out).toContain('Rincian pembayaran INV-1');
+      expect(out).toMatch(/Rp\s300\.000/);
+      expect(out).toMatch(/Total dibayar.*Rp\s450\.000/s);
+      expect(out).toContain('Virtual Account BCA');
+      expect(out).toContain('23 November 2026 pukul 00.30 WIB');
+    }
+    expect(m.text).not.toContain('Diskon');
+  });
+
+  it('dengan diskon: subtotal & potongan ditampilkan', () => {
+    const m = accessGranted({ brand: 'B', name: 'Budi', receipt: receipt({ discount: 45000, total: 405000 }), loginUrl: 'https://k.id/masuk' });
+    expect(m.text).toMatch(/Subtotal: Rp\s450\.000\nDiskon: -Rp\s45\.000\nTotal dibayar: Rp\s405\.000/);
+  });
+
+  it.each([
+    ['VIRTUAL_ACCOUNT_BCA', 'Virtual Account BCA'],
+    ['VIRTUAL_ACCOUNT_BANK_MANDIRI', 'Virtual Account Mandiri'],
+    ['VIRTUAL_ACCOUNT_BANK_SYARIAH_MANDIRI', 'Virtual Account Syariah Mandiri'],
+    ['QRIS', 'QRIS'],
+    ['EMONEY_OVO', 'OVO'],
+    ['FREE', 'Gratis (kupon)'],
+    ['DIRECT_DEBIT_BRI', 'Direct Debit BRI'],
+    [null, '-'],
+  ])('metode %s → "%s"', (code, label) => {
+    expect(paymentMethodLabel(code)).toBe(label);
+  });
+
+  it('format rupiah & waktu menurut zona bisnis', () => {
+    expect(rupiah(1234500)).toMatch(/^Rp\s1\.234\.500$/);
+    expect(tanggalWaktu(new Date('2026-11-22T17:30:00Z'), 'Asia/Makassar')).toBe('23 November 2026 pukul 01.30 WITA');
   });
 
   it('nama dari pembeli di-escape di HTML (tidak bisa menyisipkan tag)', () => {

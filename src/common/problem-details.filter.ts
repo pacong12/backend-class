@@ -3,6 +3,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { STATUS_CODES } from 'node:http';
 import { NO_STORE } from './cache-control.js';
+import { currentRequestId } from './request-context.js';
 import { TooManyAttemptsException } from './too-many-attempts.exception.js';
 
 /** Nama status sesuai RFC 9110 (beberapa teks bawaan Node masih memakai nama lama). */
@@ -20,6 +21,8 @@ export interface ProblemDetails {
   instance?: string;
   /** Ekstensi: daftar pesan validasi per field */
   errors?: string[];
+  /** Ekstensi: ID request untuk dilaporkan ke CS / dicari di log */
+  requestId?: string;
 }
 
 /**
@@ -28,8 +31,9 @@ export interface ProblemDetails {
  * atau 500 sesaat tidak boleh tersimpan di CDN dan ditampilkan ke pengunjung lain.
  */
 export function sendProblem(res: Response, problem: ProblemDetails) {
+  const requestId = problem.requestId ?? currentRequestId();
   res.setHeader('Cache-Control', NO_STORE);
-  res.status(problem.status).type('application/problem+json').send(JSON.stringify(problem));
+  res.status(problem.status).type('application/problem+json').send(JSON.stringify(requestId ? { ...problem, requestId } : problem));
 }
 
 /**

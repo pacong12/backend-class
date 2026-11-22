@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IS_PUBLIC_KEY } from '../common/decorators.js';
+import { setRequestUser } from '../common/request-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
@@ -33,6 +34,7 @@ export class JwtAuthGuard implements CanActivate {
     });
     if (!user || !user.isActive) throw new UnauthorizedException();
     req.user = { id: user.id, email: user.email, role: user.role };
+    setRequestUser(user.id);
     return true;
   }
 }
