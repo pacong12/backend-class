@@ -30,6 +30,11 @@ describe('ProblemDetailsFilter (RFC 9457)', () => {
     expect(res.body).toEqual({ type: 'about:blank', title: 'Not Found', status: 404, detail: 'Kelas tidak ditemukan.', instance: '/api/x' });
   });
 
+  it('error tidak pernah di-cache, walau endpoint-nya publik', () => {
+    const res = run(new NotFoundException('Kelas tidak ditemukan.'));
+    expect(res.headers['Cache-Control']).toBe('private, no-store');
+  });
+
   it('pesan validasi masuk ke ekstensi errors', () => {
     const res = run(new BadRequestException(['slug tidak valid', 'title wajib diisi']));
     expect(res.body).toMatchObject({ status: 400, title: 'Bad Request', detail: 'Data yang dikirim tidak valid.', errors: ['slug tidak valid', 'title wajib diisi'] });

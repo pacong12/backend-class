@@ -53,13 +53,24 @@ Migrasi database baru dijalankan otomatis oleh service `migrate` sebelum API sta
 
 ## 4. HTTPS & reverse proxy
 
-Contoh Caddy (sertifikat HTTPS otomatis):
+Contoh Caddy (sertifikat HTTPS otomatis, kompresi zstd/gzip):
 
 ```
 api.domain-anda.com {
+    encode zstd gzip
     reverse_proxy localhost:3000
 }
 ```
+
+Nginx: aktifkan `gzip on; gzip_types application/json application/problem+json;` di blok server.
+
+**Cache.** API sudah mengirim header `Cache-Control` sendiri; jangan ditimpa di proxy/CDN:
+- `/api/catalog*` → `public, max-age=60, stale-while-revalidate=300` (boleh di-cache CDN; perubahan admin
+  terlihat paling lambat ±1 menit)
+- semua endpoint lain dan semua respons error → `private, no-store` (berisi data pribadi / link video berbayar)
+- validasi ulang memakai ETag (`If-None-Match` → `304`)
+
+Bila memakai Cloudflare di depan API: jangan buat aturan "Cache Everything" untuk `/api/*`.
 
 ## 5. Konfigurasi di dashboard pihak ketiga
 

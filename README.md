@@ -65,6 +65,10 @@ Mengikuti RFC 9110 (status HTTP) dan RFC 9457 (format error). Semua error berben
 | 429 | Terlalu banyak percobaan (lihat header `Retry-After`) |
 | 502 / 503 / 504 | DOKU gagal / layanan (database, penyimpanan) tidak tersedia / DOKU timeout |
 
+**Cache:** respons `/api/catalog*` boleh di-cache 60 detik (`Cache-Control: public`); semua lainnya
+`private, no-store`. Endpoint baru otomatis `no-store`; izinkan caching hanya dengan `@CacheControl(...)`
+untuk data publik yang sama bagi semua orang.
+
 ## Role
 
 - **USER** — pembeli/member: hanya kelas yang dibeli, sesuai tier paket.

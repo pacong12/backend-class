@@ -2,6 +2,7 @@ import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logge
 import { HttpAdapterHost } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { STATUS_CODES } from 'node:http';
+import { NO_STORE } from './cache-control.js';
 
 /** Nama status sesuai RFC 9110 (beberapa teks bawaan Node masih memakai nama lama). */
 const TITLES: Record<number, string> = {
@@ -20,8 +21,13 @@ export interface ProblemDetails {
   errors?: string[];
 }
 
-/** Respons error dalam format RFC 9457 (application/problem+json). */
+/**
+ * Respons error dalam format RFC 9457 (application/problem+json).
+ * Error tidak pernah di-cache, termasuk dari endpoint publik: 404 kelas yang baru diterbitkan
+ * atau 500 sesaat tidak boleh tersimpan di CDN dan ditampilkan ke pengunjung lain.
+ */
 export function sendProblem(res: Response, problem: ProblemDetails) {
+  res.setHeader('Cache-Control', NO_STORE);
   res.status(problem.status).type('application/problem+json').send(JSON.stringify(problem));
 }
 
