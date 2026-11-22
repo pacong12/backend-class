@@ -117,6 +117,8 @@ export class AuthService {
       const claimed = await tx.passwordResetToken.updateMany({ where: { id: rec.id, usedAt: null }, data: { usedAt: new Date() } });
       if (claimed.count === 0) throw new BadRequestException('Tautan tidak valid atau sudah kedaluwarsa.');
       await tx.session.updateMany({ where: { userId: rec.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      // Tautan dikirim ke email akun → membukanya membuktikan email itu milik pemiliknya
+      await tx.user.updateMany({ where: { id: rec.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } });
       return tx.user.update({ where: { id: rec.userId }, data: { passwordHash }, select: { email: true } });
     });
     // Pemilik email terbukti lewat tautan → kunci login (bila ada) dibuka

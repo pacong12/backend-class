@@ -8,6 +8,7 @@ import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { LoginThrottleService } from './login-throttle.service.js';
+import { RegistrationService } from './registration.service.js';
 import { RolesGuard } from './roles.guard.js';
 
 @Global()
@@ -26,6 +27,7 @@ import { RolesGuard } from './roles.guard.js';
     AuthService,
     AccountService,
     LoginThrottleService,
+    RegistrationService,
     AuthJobs,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },

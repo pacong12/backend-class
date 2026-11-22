@@ -11,7 +11,7 @@ function setup() {
     logout: vi.fn(),
     changePassword: vi.fn(),
   };
-  const ctrl = new AuthController(auth as any, {} as any, {} as any);
+  const ctrl = new AuthController(auth as any, {} as any, {} as any, {} as any);
   const res = { cookie: vi.fn(), clearCookie: vi.fn() };
   const req = (cookies: Record<string, string> = {}) => ({ cookies, ip: '1.2.3.4', headers: { 'user-agent': 'vitest' } }) as any;
   return { ctrl, auth, res, req };
