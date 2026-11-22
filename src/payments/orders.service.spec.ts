@@ -13,7 +13,8 @@ function setup(env: Record<string, string> = {}) {
   const tx = {
     order: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), findUniqueOrThrow: vi.fn(), update: vi.fn() },
     payment: { updateMany: vi.fn() },
-    user: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(async ({ create }: any) => ({ id: 'new-user', ...create })) },
+    user: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(async ({ create }: any) => ({ id: 'new-user', ...create })), update: vi.fn(async ({ where, data }: any) => ({ id: where.id, email: 'budi@contoh.com', name: 'Budi', ...data })) },
+    session: { updateMany: vi.fn() },
     enrollment: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]), update: vi.fn() },
     orderItem: { findFirst: vi.fn().mockResolvedValue(null) },
     coupon: { update: vi.fn() },
@@ -347,7 +348,7 @@ describe('OrdersService.fulfill', () => {
 
   it('pembeli lama: tidak dibuatkan akun atau tautan password baru', async () => {
     const s = setup();
-    s.tx.user.findUnique.mockResolvedValue({ id: 'u-lama', email: 'budi@contoh.com', name: 'Budi' });
+    s.tx.user.findUnique.mockResolvedValue({ id: 'u-lama', email: 'budi@contoh.com', name: 'Budi', emailVerifiedAt: new Date() });
     s.tx.order.findUniqueOrThrow.mockResolvedValue(order({ userId: 'u-lama' }));
     await s.service.fulfill('o1', {});
     expect(s.tx.user.upsert).not.toHaveBeenCalled();
@@ -357,9 +358,23 @@ describe('OrdersService.fulfill', () => {
     expect(s.mail.send.mock.calls[0][1].text).toContain('https://kelas.test/masuk');
   });
 
+  it('akun daftar-sendiri yang emailnya belum diverifikasi: password diganti, sesi dicabut, tautan atur password ke email', async () => {
+    const s = setup();
+    s.tx.user.findUnique.mockResolvedValue({ id: 'u-daftar', email: 'budi@contoh.com', name: 'Budi', emailVerifiedAt: null, passwordHash: 'hash-pendaftar' });
+    s.tx.order.findUniqueOrThrow.mockResolvedValue(order({ userId: 'u-daftar' }));
+    await s.service.fulfill('o1', {});
+    const upd = s.tx.user.update.mock.calls.find((c: any[]) => c[0].data.passwordHash)!;
+    expect(upd[0].where).toEqual({ id: 'u-daftar' });
+    expect(upd[0].data.passwordHash).toMatch(/^\$argon2/);
+    expect(s.tx.session.updateMany).toHaveBeenCalledWith({ where: { userId: 'u-daftar', revokedAt: null }, data: { revokedAt: expect.any(Date) } });
+    expect(s.tx.enrollment.upsert.mock.calls[0][0].create.userId).toBe('u-daftar');
+    expect(s.auth.createPasswordToken).toHaveBeenCalledWith('u-daftar', 72);
+    expect(s.mail.send.mock.calls[0][1].text).toContain('atur-password?token=');
+  });
+
   it('tier aktif yang lebih tinggi tidak diturunkan', async () => {
     const s = setup();
-    s.tx.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@contoh.com', name: 'Budi' });
+    s.tx.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@contoh.com', name: 'Budi', emailVerifiedAt: new Date() });
     s.tx.enrollment.findUnique.mockResolvedValue({ status: 'ACTIVE', tier: 2 });
     s.tx.order.findUniqueOrThrow.mockResolvedValue(order());
     await s.service.fulfill('o1', {});
@@ -368,7 +383,7 @@ describe('OrdersService.fulfill', () => {
 
   it('akses yang dicabut/kedaluwarsa diaktifkan lagi dengan paket baru', async () => {
     const s = setup();
-    s.tx.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@contoh.com', name: 'Budi' });
+    s.tx.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@contoh.com', name: 'Budi', emailVerifiedAt: new Date() });
     s.tx.enrollment.findUnique.mockResolvedValue({ status: 'REVOKED', tier: 2 });
     s.tx.order.findUniqueOrThrow.mockResolvedValue(order());
     await s.service.fulfill('o1', {});
