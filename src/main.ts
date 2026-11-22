@@ -7,6 +7,7 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { noStoreByDefault } from './common/cache-control.js';
+import { requestIdMiddleware } from './common/request-context.js';
 import { ProblemDetailsFilter } from './common/problem-details.filter.js';
 import { requireJson } from './common/require-json.middleware.js';
 import { corsOrigins, parseTrustProxy } from './config/env.validation.js';
@@ -20,12 +21,17 @@ async function bootstrap() {
   // sehingga rate limit login berlaku untuk semua orang sekaligus.
   const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
   if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
+  app.use(requestIdMiddleware);
   app.use(noStoreByDefault);
   app.use(helmet());
   app.use(requireJson);
   app.use(cookieParser());
   // credentials: browser boleh mengirim cookie refresh ke API (hanya dari origin di FRONTEND_URL)
-  app.enableCors({ origin: corsOrigins(process.env.FRONTEND_URL, process.env.NODE_ENV), credentials: true });
+  app.enableCors({
+    origin: corsOrigins(process.env.FRONTEND_URL, process.env.NODE_ENV),
+    credentials: true,
+    exposedHeaders: ['X-Request-Id', 'Retry-After'], // bisa dibaca JavaScript frontend
+  });
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new ProblemDetailsFilter(app.get(HttpAdapterHost)));
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
