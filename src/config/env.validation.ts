@@ -28,6 +28,14 @@ export function validateEnv(env: Record<string, unknown>) {
     errors.push('MAIL_FROM harus alamat email, mis. "Nama <kelas@domain.com>"');
   }
 
+  if (get('APP_TIMEZONE')) {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: get('APP_TIMEZONE') });
+    } catch {
+      errors.push(`APP_TIMEZONE tidak dikenal: ${get('APP_TIMEZONE')} (contoh: Asia/Jakarta)`);
+    }
+  }
+
   const r2 = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'];
   const r2Filled = r2.filter((k) => get(k));
   if (r2Filled.length && r2Filled.length < r2.length) {

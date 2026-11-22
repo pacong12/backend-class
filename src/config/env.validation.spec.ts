@@ -26,6 +26,7 @@ describe('validateEnv', () => {
     ['DOKU_BASE_URL bukan https', { ...base, DOKU_BASE_URL: 'http://api.doku.com' }, 'DOKU_BASE_URL'],
     ['FRONTEND_URL berisi URL rusak', { ...base, FRONTEND_URL: 'https://ok.id,bukan url' }, 'bukan url'],
     ['MAIL_FROM bukan email', { ...base, MAIL_FROM: 'Formatngedit' }, 'MAIL_FROM'],
+    ['APP_TIMEZONE tidak dikenal', { ...base, APP_TIMEZONE: 'Jakarta' }, 'APP_TIMEZONE'],
     ['R2 setengah terisi', { ...base, R2_ACCOUNT_ID: 'a', R2_BUCKET: 'b' }, 'kurang: R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY'],
   ])('menolak %s', (_, env, msg) => {
     expect(() => validateEnv(env)).toThrow(msg);
