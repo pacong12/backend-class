@@ -1,0 +1,23 @@
+# Dependensi & build
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Prisma Client hasil generate (dibuat ulang oleh `npm install` lewat postinstall)
+src/generated/
+
+# Rahasia & lingkungan lokal (.env.example tetap di-commit)
+.env
+.env.*
+!.env.example
+
+# Log & sistem
+*.log
+npm-debug.log*
+.DS_Store
+
+# Editor
+.idea/
+.vscode/*
+!.vscode/extensions.json

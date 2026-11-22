@@ -1,0 +1,261 @@
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import * as argon2 from 'argon2';
+import { randomBytes } from 'node:crypto';
+import { AuthService } from '../auth/auth.service.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { MailService } from '../mail/mail.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { DokuClient } from './doku.client.js';
+import type { CheckoutDto } from './payments.dto.js';
+
+const DUE_MINUTES = 60;
+
+const newOrderNo = () => {
+  const d = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  return `INV-${d}-${randomBytes(5).toString('hex').toUpperCase()}`;
+};
+
+@Injectable()
+export class OrdersService {
+  private readonly log = new Logger(OrdersService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly doku: DokuClient,
+    private readonly auth: AuthService,
+    private readonly mail: MailService,
+    private readonly config: ConfigService,
+  ) {}
+
+  // ───────── Checkout ─────────
+  async checkout(dto: CheckoutDto) {
+    const email = dto.buyerEmail.trim().toLowerCase();
+    const product = await this.prisma.product.findUnique({ where: { slug: dto.productSlug }, include: { plans: true } });
+    const plan = product?.plans.find((p) => p.code === dto.planCode && p.isActive);
+    if (!product || !product.isPublished || !plan) throw new NotFoundException('Produk atau paket tidak tersedia.');
+
+    // Sudah punya akses dengan tier setara/lebih tinggi → jangan ditagih lagi
+    const existing = await this.prisma.enrollment.findFirst({
+      where: { productId: product.id, user: { email }, status: 'ACTIVE', tier: { gte: plan.tier }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+    });
+    if (existing) throw new BadRequestException('Email ini sudah punya akses ke paket tersebut.');
+
+    // Harga selalu dihitung di server
+    const subtotal = plan.price;
+    const coupon = dto.couponCode ? await this.validCoupon(dto.couponCode, product.id) : null;
+    const discount = coupon ? Math.min(subtotal, coupon.type === 'PERCENT' ? Math.floor((subtotal * coupon.value) / 100) : coupon.value) : 0;
+    const total = subtotal - discount;
+    const orderNo = newOrderNo();
+    const expiresAt = new Date(Date.now() + DUE_MINUTES * 60_000);
+    const user = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
+
+    const order = await this.prisma.order.create({
+      data: {
+        orderNo, userId: user?.id, buyerEmail: email, buyerName: dto.buyerName.trim(), buyerPhone: dto.buyerPhone,
+        subtotal, discount, total, couponId: coupon?.id, expiresAt,
+        items: { create: { productId: product.id, planId: plan.id, planCode: plan.code, tier: plan.tier, unitPrice: plan.price } },
+        payments: { create: { invoiceNo: orderNo, amount: total, expiresAt } },
+      },
+      include: { payments: true },
+    });
+    const payment = order.payments[0];
+
+    // Gratis (mis. kupon 100%) → langsung dipenuhi tanpa DOKU
+    if (total === 0) {
+      await this.fulfill(order.id, { method: 'FREE' });
+      return { orderNo, status: 'PAID' as const, total, payUrl: null };
+    }
+
+    try {
+      const res = await this.doku.createCheckout({
+        invoiceNumber: payment.invoiceNo,
+        amount: total,
+        dueMinutes: DUE_MINUTES,
+        callbackUrl: `${this.config.get('CHECKOUT_RETURN_URL') || this.config.get('FRONTEND_URL') || ''}?order=${orderNo}`,
+        notificationUrl: this.notificationUrl(),
+        customer: { name: order.buyerName, email, phone: order.buyerPhone },
+        lineItems: discount
+          ? [{ name: `${product.title} - ${plan.name} (setelah diskon)`, price: total, quantity: 1 }]
+          : [{ name: `${product.title} - ${plan.name}`, price: plan.price, quantity: 1 }],
+      });
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: { payUrl: res.url, providerRef: res.tokenId, rawResponse: res.raw },
+      });
+      return { orderNo, status: 'PENDING' as const, total, payUrl: res.url };
+    } catch (e) {
+      await this.prisma.$transaction([
+        this.prisma.payment.update({ where: { id: payment.id }, data: { status: 'FAILED' } }),
+        this.prisma.order.update({ where: { id: order.id }, data: { status: 'FAILED' } }),
+      ]);
+      throw e;
+    }
+  }
+
+  /** Hanya dikirim bila APP_URL publik (https); DOKU menolak URL notifikasi yang tidak bisa dijangkau. */
+  private notificationUrl() {
+    const base = this.config.get<string>('APP_URL') ?? '';
+    return base.startsWith('https://') ? `${base.replace(/\/$/, '')}/api/payments/doku/notify` : undefined;
+  }
+
+  private async validCoupon(code: string, productId: string) {
+    const c = await this.prisma.coupon.findUnique({ where: { code: code.trim().toUpperCase() } });
+    const now = new Date();
+    if (
+      !c || !c.isActive ||
+      (c.productId && c.productId !== productId) ||
+      (c.validFrom && c.validFrom > now) ||
+      (c.validUntil && c.validUntil < now) ||
+      (c.maxUses !== null && c.usedCount >= c.maxUses)
+    ) {
+      throw new BadRequestException('Kupon tidak berlaku.');
+    }
+    return c;
+  }
+
+  /** Status untuk halaman "terima kasih" setelah redirect DOKU. Akses tetap hanya dari notifikasi. */
+  async publicStatus(orderNo: string) {
+    const o = await this.prisma.order.findUnique({ where: { orderNo }, select: { orderNo: true, status: true, total: true } });
+    if (!o) throw new NotFoundException();
+    return o;
+  }
+
+  // ───────── Notifikasi DOKU ─────────
+  async handleNotification(eventKey: string, payload: any, signatureValid: boolean) {
+    // Catat semua notifikasi; unique (provider, eventKey) membuat notifikasi ganda diabaikan
+    try {
+      await this.prisma.paymentWebhookEvent.create({ data: { provider: 'DOKU', eventKey, payload, signatureValid } });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return { duplicate: true };
+      throw e;
+    }
+    if (!signatureValid) return { ignored: 'signature' };
+
+    const invoice = payload?.order?.invoice_number;
+    const amount = Number(payload?.order?.amount);
+    const status = String(payload?.transaction?.status ?? '').toUpperCase();
+    const payment = invoice ? await this.prisma.payment.findUnique({ where: { invoiceNo: invoice } }) : null;
+    let result: object;
+
+    if (!payment) {
+      this.log.warn(`Notifikasi DOKU untuk invoice tak dikenal: ${invoice}`);
+      result = { ignored: 'unknown-invoice' };
+    } else if (amount !== payment.amount) {
+      this.log.error(`Nominal tidak cocok untuk ${invoice}: notifikasi ${amount}, tagihan ${payment.amount}`);
+      result = { ignored: 'amount-mismatch' };
+    } else if (status === 'SUCCESS') {
+      // false = order sudah dipenuhi sebelumnya (notifikasi berulang dengan Request-Id lain)
+      result = { fulfilled: await this.fulfill(payment.orderId, { method: payload?.channel?.id ?? payload?.service?.id, raw: payload }) };
+    } else if (status === 'EXPIRED') {
+      await this.markExpired(payment.orderId);
+      result = { status };
+    } else {
+      // FAILED sengaja diabaikan: di DOKU Checkout pembeli masih bisa mencoba metode bayar lain
+      // (https://developers.doku.com/get-started-with-doku-api/notification/best-practice).
+      // PENDING/TIMEOUT/REDIRECT belum final; REFUNDED/VOIDED dicatat saja, refund diproses lewat admin.
+      result = { ignored: `status-${status || 'kosong'}` };
+    }
+    await this.prisma.paymentWebhookEvent.update({
+      where: { provider_eventKey: { provider: 'DOKU', eventKey } },
+      data: { processedAt: new Date() },
+    });
+    return result;
+  }
+
+  /** Cek status langsung ke DOKU (untuk admin, bila notifikasi tidak sampai). */
+  async reconcile(orderId: string) {
+    const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: true } });
+    const payment = order.payments.at(-1);
+    if (!payment) throw new NotFoundException('Order tanpa pembayaran.');
+    const res = await this.doku.checkStatus(payment.invoiceNo);
+    const status = String(res?.transaction?.status ?? '').toUpperCase();
+    if (status === 'SUCCESS' && Number(res?.order?.amount) === payment.amount) {
+      await this.fulfill(order.id, { method: res?.channel?.id, raw: res });
+    } else if (status === 'EXPIRED') {
+      await this.markExpired(order.id);
+    }
+    return { dokuStatus: status, order: await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { orderNo: true, status: true } }) };
+  }
+
+  // ───────── Pemenuhan order ─────────
+  /**
+   * Idempoten: order hanya diklaim sekali menjadi PAID (conditional update), sehingga notifikasi ganda /
+   * rekonsiliasi bersamaan tidak memberi akses dua kali. Order EXPIRED/FAILED ikut diklaim: bila DOKU
+   * melaporkan SUCCESS, uangnya sudah diterima dan pembeli tetap berhak atas aksesnya.
+   */
+  async fulfill(orderId: string, info: { method?: string; raw?: unknown }) {
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const claimed = await tx.order.updateMany({
+        where: { id: orderId, status: { in: ['PENDING', 'EXPIRED', 'FAILED'] } },
+        data: { status: 'PAID', paidAt: now },
+      });
+      if (claimed.count === 0) return null;
+
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { product: true } } } });
+      await tx.payment.updateMany({
+        where: { orderId, status: { not: 'SUCCESS' } },
+        data: { status: 'SUCCESS', paidAt: now, method: info.method, ...(info.raw ? { rawResponse: info.raw as Prisma.InputJsonValue } : {}) },
+      });
+
+      let user = await tx.user.findUnique({ where: { email: order.buyerEmail } });
+      const isNewUser = !user;
+      if (!user) {
+        // Password acak yang tidak diketahui siapa pun; pembeli mengatur sendiri lewat tautan email
+        user = await tx.user.create({
+          data: { email: order.buyerEmail, name: order.buyerName, phone: order.buyerPhone, passwordHash: await argon2.hash(randomBytes(32).toString('hex')) },
+        });
+      }
+      if (!order.userId) await tx.order.update({ where: { id: orderId }, data: { userId: user.id } });
+
+      for (const item of order.items) {
+        const current = await tx.enrollment.findUnique({ where: { userId_productId: { userId: user.id, productId: item.productId } } });
+        const keepHigher = current?.status === 'ACTIVE' && current.tier > item.tier;
+        await tx.enrollment.upsert({
+          where: { userId_productId: { userId: user.id, productId: item.productId } },
+          create: { userId: user.id, productId: item.productId, planCode: item.planCode, tier: item.tier, orderId },
+          update: keepHigher ? {} : { planCode: item.planCode, tier: item.tier, status: 'ACTIVE', expiresAt: null, orderId, grantedAt: now },
+        });
+      }
+      if (order.couponId) await tx.coupon.update({ where: { id: order.couponId }, data: { usedCount: { increment: 1 } } });
+      await tx.auditLog.create({ data: { action: 'order.paid', targetType: 'Order', targetId: orderId, meta: { method: info.method ?? null } } });
+      return { user, isNewUser, order };
+    });
+    if (!outcome) return false;
+
+    const { user, isNewUser, order } = outcome;
+    const titles = order.items.map((i) => i.product.title).join(', ');
+    const appUrl = this.config.get('FRONTEND_URL') ?? '';
+    if (isNewUser) {
+      const token = await this.auth.createPasswordToken(user.id, 72);
+      await this.mail.send(user.email, `Akses kelas: ${titles}`,
+        `Halo ${user.name}, pembayaran ${order.orderNo} sudah kami terima.\n` +
+        `Buat password untuk masuk (berlaku 72 jam): ${appUrl}/atur-password?token=${token}`);
+    } else {
+      await this.mail.send(user.email, `Akses kelas: ${titles}`,
+        `Halo ${user.name}, pembayaran ${order.orderNo} sudah kami terima. Masuk dengan akun kamu di ${appUrl}`);
+    }
+    return true;
+  }
+
+  private async markExpired(orderId: string) {
+    await this.prisma.$transaction([
+      this.prisma.order.updateMany({ where: { id: orderId, status: 'PENDING' }, data: { status: 'EXPIRED' } }),
+      this.prisma.payment.updateMany({ where: { orderId, status: 'PENDING' }, data: { status: 'EXPIRED' } }),
+    ]);
+  }
+
+  /** Refund dicatat di sini; pengembalian dana sendiri dilakukan di dashboard DOKU. */
+  async refund(orderId: string, actorId: string) {
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const r = await tx.order.updateMany({ where: { id: orderId, status: 'PAID' }, data: { status: 'REFUNDED' } });
+      if (r.count === 0) return false;
+      await tx.enrollment.updateMany({ where: { orderId }, data: { status: 'REVOKED' } });
+      await tx.auditLog.create({ data: { actorId, action: 'order.refund', targetType: 'Order', targetId: orderId } });
+      return true;
+    });
+    if (!changed) throw new BadRequestException('Hanya order berstatus PAID yang bisa direfund.');
+    return { ok: true };
+  }
+}

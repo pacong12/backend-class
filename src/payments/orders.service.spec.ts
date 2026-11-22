@@ -1,0 +1,378 @@
+import { BadGatewayException, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client.js';
+import { OrdersService } from './orders.service.js';
+
+const plan = { id: 'plan-1', code: 'standar', name: 'Standar', tier: 1, price: 150000, isActive: true };
+const product = { id: 'p1', slug: 'kelas', title: 'Kelas AI', isPublished: true, plans: [plan, { ...plan, id: 'plan-2', code: 'lama', isActive: false }] };
+const dto = { productSlug: 'kelas', planCode: 'standar', buyerEmail: '  Budi@Contoh.COM ', buyerName: ' Budi ', buyerPhone: '081234567890' };
+const coupon = (over: Record<string, unknown> = {}) => ({
+  id: 'c1', code: 'HEMAT', type: 'PERCENT', value: 20, isActive: true, productId: null, validFrom: null, validUntil: null, maxUses: null, usedCount: 0, ...over,
+});
+
+function setup(env: Record<string, string> = {}) {
+  const tx = {
+    order: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), findUniqueOrThrow: vi.fn(), update: vi.fn() },
+    payment: { updateMany: vi.fn() },
+    user: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn(async ({ data }: any) => ({ id: 'new-user', ...data })) },
+    enrollment: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(), updateMany: vi.fn() },
+    coupon: { update: vi.fn() },
+    auditLog: { create: vi.fn() },
+  };
+  const prisma = {
+    product: { findUnique: vi.fn().mockResolvedValue(product) },
+    enrollment: { findFirst: vi.fn().mockResolvedValue(null) },
+    coupon: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn().mockResolvedValue(null) },
+    order: {
+      create: vi.fn(async ({ data }: any) => ({ id: 'o1', ...data, payments: [{ id: 'pay-1', invoiceNo: data.orderNo }] })),
+      update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(),
+    },
+    payment: { update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
+    paymentWebhookEvent: { create: vi.fn(), update: vi.fn() },
+    $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(tx) : Promise.all(arg))),
+  };
+  const doku = {
+    createCheckout: vi.fn().mockResolvedValue({ url: 'https://pay.test/x', tokenId: 'tok', raw: { ok: 1 } }),
+    checkStatus: vi.fn(),
+  };
+  const auth = { createPasswordToken: vi.fn().mockResolvedValue('set-pw-token') };
+  const mail = { send: vi.fn() };
+  const values: Record<string, string> = { FRONTEND_URL: 'https://kelas.test', CHECKOUT_RETURN_URL: 'https://kelas.test/selesai', APP_URL: 'http://localhost:3000', ...env };
+  const config = { get: (k: string) => values[k] };
+  const service = new OrdersService(prisma as any, doku as any, auth as any, mail as any, config as any);
+  return { service, prisma, tx, doku, auth, mail };
+}
+
+describe('OrdersService.checkout', () => {
+  it.each([
+    ['produk tidak ada', { product: null }],
+    ['produk draf', { product: { ...product, isPublished: false } }],
+  ])('404 bila %s', async (_, { product: p }) => {
+    const s = setup();
+    s.prisma.product.findUnique.mockResolvedValue(p);
+    await expect(s.service.checkout(dto)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it.each(['vip', 'lama'])('404 untuk paket "%s" (tidak ada / nonaktif)', async (planCode) => {
+    const s = setup();
+    await expect(s.service.checkout({ ...dto, planCode })).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('400 bila email sudah punya akses tier setara atau lebih tinggi', async () => {
+    const s = setup();
+    s.prisma.enrollment.findFirst.mockResolvedValue({ id: 'e1' });
+    await expect(s.service.checkout(dto)).rejects.toBeInstanceOf(BadRequestException);
+    expect(s.prisma.enrollment.findFirst.mock.calls[0][0].where).toMatchObject({ productId: 'p1', user: { email: 'budi@contoh.com' }, tier: { gte: 1 } });
+    expect(s.prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('membuat order dengan harga dari server dan mengembalikan link bayar', async () => {
+    const s = setup();
+    const res = await s.service.checkout(dto);
+
+    const data = s.prisma.order.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ buyerEmail: 'budi@contoh.com', buyerName: 'Budi', subtotal: 150000, discount: 0, total: 150000 });
+    expect(data.orderNo).toMatch(/^INV-\d{8}-[0-9A-F]{10}$/);
+    expect(data.orderNo.length).toBeLessThanOrEqual(30); // batas invoice_number bila kartu kredit aktif
+    expect(data.items.create).toMatchObject({ planId: 'plan-1', planCode: 'standar', tier: 1, unitPrice: 150000 });
+    expect(data.payments.create).toMatchObject({ invoiceNo: data.orderNo, amount: 150000 });
+
+    expect(res).toEqual({ orderNo: data.orderNo, status: 'PENDING', total: 150000, payUrl: 'https://pay.test/x' });
+    expect(s.prisma.payment.update).toHaveBeenCalledWith({ where: { id: 'pay-1' }, data: { payUrl: 'https://pay.test/x', providerRef: 'tok', rawResponse: { ok: 1 } } });
+  });
+
+  it('data yang dikirim ke DOKU: callback, pembeli, dan line item = total', async () => {
+    const s = setup();
+    await s.service.checkout(dto);
+    const arg = s.doku.createCheckout.mock.calls[0][0];
+    expect(arg.callbackUrl).toBe(`https://kelas.test/selesai?order=${arg.invoiceNumber}`);
+    expect(arg.customer).toEqual({ name: 'Budi', email: 'budi@contoh.com', phone: '081234567890' });
+    expect(arg.lineItems.reduce((t: number, i: any) => t + i.price * i.quantity, 0)).toBe(arg.amount);
+    expect(arg.dueMinutes).toBe(60);
+  });
+
+  it('callback memakai FRONTEND_URL bila CHECKOUT_RETURN_URL kosong', async () => {
+    const s = setup({ CHECKOUT_RETURN_URL: '' });
+    await s.service.checkout(dto);
+    expect(s.doku.createCheckout.mock.calls[0][0].callbackUrl).toMatch(/^https:\/\/kelas\.test\?order=INV-/);
+  });
+
+  it.each([
+    ['http://localhost:3000', undefined],
+    ['https://api.kelas.test/', 'https://api.kelas.test/api/payments/doku/notify'],
+  ])('URL notifikasi untuk APP_URL %s', async (appUrl, expected) => {
+    const s = setup({ APP_URL: appUrl });
+    await s.service.checkout(dto);
+    expect(s.doku.createCheckout.mock.calls[0][0].notificationUrl).toBe(expected);
+  });
+
+  describe('kupon', () => {
+    it.each([
+      ['persen dibulatkan ke bawah', coupon({ value: 33 }), 49500],
+      ['potongan tetap', coupon({ type: 'FIXED', value: 50000 }), 50000],
+      ['potongan tetap tidak melebihi harga', coupon({ type: 'FIXED', value: 999999 }), 150000],
+    ])('%s', async (_, c, discount) => {
+      const s = setup();
+      s.prisma.coupon.findUnique.mockResolvedValue(c);
+      vi.spyOn(s.service, 'fulfill').mockResolvedValue(true); // total 0 masuk jalur gratis
+      await s.service.checkout({ ...dto, couponCode: ' hemat ' });
+      expect(s.prisma.coupon.findUnique).toHaveBeenCalledWith({ where: { code: 'HEMAT' } });
+      expect(s.prisma.order.create.mock.calls[0][0].data).toMatchObject({ discount, total: 150000 - discount, couponId: 'c1' });
+    });
+
+    it('dengan diskon, DOKU menerima satu line item seharga total', async () => {
+      const s = setup();
+      s.prisma.coupon.findUnique.mockResolvedValue(coupon());
+      await s.service.checkout({ ...dto, couponCode: 'HEMAT' });
+      expect(s.doku.createCheckout.mock.calls[0][0]).toMatchObject({ amount: 120000, lineItems: [{ price: 120000, quantity: 1 }] });
+    });
+
+    it.each([
+      ['tidak ada', null],
+      ['nonaktif', coupon({ isActive: false })],
+      ['khusus produk lain', coupon({ productId: 'p-lain' })],
+      ['belum berlaku', coupon({ validFrom: new Date(Date.now() + 86_400_000) })],
+      ['kedaluwarsa', coupon({ validUntil: new Date(Date.now() - 1000) })],
+      ['kuota habis', coupon({ maxUses: 5, usedCount: 5 })],
+    ])('400 bila kupon %s', async (_, c) => {
+      const s = setup();
+      s.prisma.coupon.findUnique.mockResolvedValue(c);
+      await expect(s.service.checkout({ ...dto, couponCode: 'HEMAT' })).rejects.toThrow('Kupon tidak berlaku');
+      expect(s.prisma.order.create).not.toHaveBeenCalled();
+    });
+
+    it('kupon khusus produk ini diterima', async () => {
+      const s = setup();
+      s.prisma.coupon.findUnique.mockResolvedValue(coupon({ productId: 'p1' }));
+      await expect(s.service.checkout({ ...dto, couponCode: 'HEMAT' })).resolves.toMatchObject({ total: 120000 });
+    });
+
+    it('total 0 langsung dipenuhi tanpa memanggil DOKU', async () => {
+      const s = setup();
+      s.prisma.coupon.findUnique.mockResolvedValue(coupon({ value: 100 }));
+      const fulfill = vi.spyOn(s.service, 'fulfill').mockResolvedValue(true);
+      await expect(s.service.checkout({ ...dto, couponCode: 'HEMAT' })).resolves.toMatchObject({ status: 'PAID', total: 0, payUrl: null });
+      expect(fulfill).toHaveBeenCalledWith('o1', { method: 'FREE' });
+      expect(s.doku.createCheckout).not.toHaveBeenCalled();
+    });
+  });
+
+  it('bila DOKU gagal, order & pembayaran ditandai FAILED dan error diteruskan', async () => {
+    const s = setup();
+    s.doku.createCheckout.mockRejectedValue(new BadGatewayException());
+    await expect(s.service.checkout(dto)).rejects.toBeInstanceOf(BadGatewayException);
+    expect(s.prisma.payment.update).toHaveBeenCalledWith({ where: { id: 'pay-1' }, data: { status: 'FAILED' } });
+    expect(s.prisma.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { status: 'FAILED' } });
+  });
+});
+
+describe('OrdersService.handleNotification', () => {
+  const payload = (over: { amount?: unknown; status?: string; invoice?: string } = {}) => ({
+    order: { invoice_number: over.invoice ?? 'INV-1', amount: over.amount ?? 150000 },
+    transaction: { status: over.status ?? 'SUCCESS' },
+    channel: { id: 'VIRTUAL_ACCOUNT_BCA' },
+  });
+
+  function withPayment() {
+    const s = setup();
+    s.prisma.payment.findUnique.mockResolvedValue({ id: 'pay-1', orderId: 'o1', amount: 150000, invoiceNo: 'INV-1' });
+    return s;
+  }
+
+  it('notifikasi ganda (Request-Id sama) diabaikan tanpa diproses', async () => {
+    const s = withPayment();
+    s.prisma.paymentWebhookEvent.create.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 't' }));
+    await expect(s.service.handleNotification('rid', payload(), true)).resolves.toEqual({ duplicate: true });
+    expect(s.prisma.payment.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('error database lain tidak ditelan', async () => {
+    const s = withPayment();
+    s.prisma.paymentWebhookEvent.create.mockRejectedValue(new Error('db down'));
+    await expect(s.service.handleNotification('rid', payload(), true)).rejects.toThrow('db down');
+  });
+
+  it('signature tidak valid: dicatat, tidak diproses', async () => {
+    const s = withPayment();
+    await expect(s.service.handleNotification('invalid:rid', payload(), false)).resolves.toEqual({ ignored: 'signature' });
+    expect(s.prisma.paymentWebhookEvent.create.mock.calls[0][0].data).toMatchObject({ eventKey: 'invalid:rid', signatureValid: false });
+    expect(s.prisma.payment.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('invoice tidak dikenal diabaikan', async () => {
+    const s = setup();
+    s.prisma.payment.findUnique.mockResolvedValue(null);
+    await expect(s.service.handleNotification('rid', payload(), true)).resolves.toEqual({ ignored: 'unknown-invoice' });
+  });
+
+  it('nominal berbeda dari tagihan diabaikan', async () => {
+    const s = withPayment();
+    const fulfill = vi.spyOn(s.service, 'fulfill');
+    await expect(s.service.handleNotification('rid', payload({ amount: 1000 }), true)).resolves.toEqual({ ignored: 'amount-mismatch' });
+    expect(fulfill).not.toHaveBeenCalled();
+  });
+
+  it.each([150000, '150000'])('SUCCESS dengan nominal %j memenuhi order', async (amount) => {
+    const s = withPayment();
+    const fulfill = vi.spyOn(s.service, 'fulfill').mockResolvedValue(true);
+    await expect(s.service.handleNotification('rid', payload({ amount }), true)).resolves.toEqual({ fulfilled: true });
+    expect(fulfill).toHaveBeenCalledWith('o1', { method: 'VIRTUAL_ACCOUNT_BCA', raw: expect.any(Object) });
+  });
+
+  it('SUCCESS untuk order yang sudah dipenuhi melaporkan fulfilled: false', async () => {
+    const s = withPayment();
+    vi.spyOn(s.service, 'fulfill').mockResolvedValue(false);
+    await expect(s.service.handleNotification('rid-2', payload(), true)).resolves.toEqual({ fulfilled: false });
+  });
+
+  it('EXPIRED menutup order yang masih PENDING', async () => {
+    const s = withPayment();
+    await expect(s.service.handleNotification('rid', payload({ status: 'EXPIRED' }), true)).resolves.toEqual({ status: 'EXPIRED' });
+    expect(s.prisma.order.updateMany).toHaveBeenCalledWith({ where: { id: 'o1', status: 'PENDING' }, data: { status: 'EXPIRED' } });
+  });
+
+  it.each(['FAILED', 'PENDING', 'TIMEOUT', 'REDIRECT', 'REFUNDED', 'VOIDED'])('%s diabaikan tanpa mengubah order', async (status) => {
+    const s = withPayment();
+    const fulfill = vi.spyOn(s.service, 'fulfill');
+    await expect(s.service.handleNotification('rid', payload({ status }), true)).resolves.toEqual({ ignored: `status-${status}` });
+    expect(fulfill).not.toHaveBeenCalled();
+    expect(s.prisma.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('status huruf kecil tetap dikenali', async () => {
+    const s = withPayment();
+    vi.spyOn(s.service, 'fulfill').mockResolvedValue(true);
+    await expect(s.service.handleNotification('rid', payload({ status: 'success' }), true)).resolves.toEqual({ fulfilled: true });
+  });
+
+  it('notifikasi yang diproses ditandai processedAt', async () => {
+    const s = withPayment();
+    await s.service.handleNotification('rid', payload({ status: 'FAILED' }), true);
+    expect(s.prisma.paymentWebhookEvent.update).toHaveBeenCalledWith({
+      where: { provider_eventKey: { provider: 'DOKU', eventKey: 'rid' } }, data: { processedAt: expect.any(Date) },
+    });
+  });
+});
+
+describe('OrdersService.fulfill', () => {
+  const order = (over: Record<string, unknown> = {}) => ({
+    id: 'o1', orderNo: 'INV-1', userId: null, buyerEmail: 'budi@contoh.com', buyerName: 'Budi', buyerPhone: null, couponId: null,
+    items: [{ productId: 'p1', planCode: 'standar', tier: 1, product: { title: 'Kelas AI' } }],
+    ...over,
+  });
+
+  it('mengklaim order PENDING, EXPIRED, atau FAILED (uang sudah diterima)', async () => {
+    const s = setup();
+    s.tx.order.findUniqueOrThrow.mockResolvedValue(order());
+    await s.service.fulfill('o1', {});
+    expect(s.tx.order.updateMany).toHaveBeenCalledWith({
+      where: { id: 'o1', status: { in: ['PENDING', 'EXPIRED', 'FAILED'] } }, data: { status: 'PAID', paidAt: expect.any(Date) },
+    });
+  });
+
+  it('idempoten: order yang sudah diklaim tidak diproses lagi', async () => {
+    const s = setup();
+    s.tx.order.updateMany.mockResolvedValue({ count: 0 });
+    await expect(s.service.fulfill('o1', {})).resolves.toBe(false);
+    expect(s.tx.enrollment.upsert).not.toHaveBeenCalled();
+    expect(s.mail.send).not.toHaveBeenCalled();
+  });
+
+  it('pembeli baru: akun dibuat, akses diberikan, kupon dihitung, email berisi tautan atur password', async () => {
+    const s = setup();
+    s.tx.order.findUniqueOrThrow.mockResolvedValue(order({ couponId: 'c1' }));
+    await expect(s.service.fulfill('o1', { method: 'QRIS' })).resolves.toBe(true);
+
+    expect(s.tx.user.create.mock.calls[0][0].data).toMatchObject({ email: 'budi@contoh.com', name: 'Budi' });
+    expect(s.tx.user.create.mock.calls[0][0].data.passwordHash).toMatch(/^\$argon2/);
+    expect(s.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { userId: 'new-user' } });
+    expect(s.tx.enrollment.upsert.mock.calls[0][0].create).toEqual({ userId: 'new-user', productId: 'p1', planCode: 'standar', tier: 1, orderId: 'o1' });
+    expect(s.tx.coupon.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { usedCount: { increment: 1 } } });
+    expect(s.tx.payment.updateMany.mock.calls[0][0]).toMatchObject({ where: { orderId: 'o1', status: { not: 'SUCCESS' } }, data: { status: 'SUCCESS', method: 'QRIS' } });
+    expect(s.auth.createPasswordToken).toHaveBeenCalledWith('new-user', 72);
+    expect(s.mail.send.mock.calls[0][2]).toContain('https://kelas.test/atur-password?token=set-pw-token');
+  });
+
+  it('pembeli lama: tidak dibuatkan akun atau tautan password baru', async () => {
+    const s = setup();
+    s.tx.user.findUnique.mockResolvedValue({ id: 'u-lama', email: 'budi@contoh.com', name: 'Budi' });
+    s.tx.order.findUniqueOrThrow.mockResolvedValue(order({ userId: 'u-lama' }));
+    await s.service.fulfill('o1', {});
+    expect(s.tx.user.create).not.toHaveBeenCalled();
+    expect(s.tx.order.update).not.toHaveBeenCalled();
+    expect(s.auth.createPasswordToken).not.toHaveBeenCalled();
+    expect(s.mail.send.mock.calls[0][2]).not.toContain('atur-password');
+  });
+
+  it('tier aktif yang lebih tinggi tidak diturunkan', async () => {
+    const s = setup();
+    s.tx.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@contoh.com', name: 'Budi' });
+    s.tx.enrollment.findUnique.mockResolvedValue({ status: 'ACTIVE', tier: 2 });
+    s.tx.order.findUniqueOrThrow.mockResolvedValue(order());
+    await s.service.fulfill('o1', {});
+    expect(s.tx.enrollment.upsert.mock.calls[0][0].update).toEqual({});
+  });
+
+  it('akses yang dicabut/kedaluwarsa diaktifkan lagi dengan paket baru', async () => {
+    const s = setup();
+    s.tx.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@contoh.com', name: 'Budi' });
+    s.tx.enrollment.findUnique.mockResolvedValue({ status: 'REVOKED', tier: 2 });
+    s.tx.order.findUniqueOrThrow.mockResolvedValue(order());
+    await s.service.fulfill('o1', {});
+    expect(s.tx.enrollment.upsert.mock.calls[0][0].update).toMatchObject({ planCode: 'standar', tier: 1, status: 'ACTIVE', expiresAt: null, orderId: 'o1' });
+  });
+});
+
+describe('OrdersService.reconcile & refund', () => {
+  function withOrder() {
+    const s = setup();
+    s.prisma.order.findUniqueOrThrow.mockResolvedValue({ id: 'o1', orderNo: 'INV-1', status: 'PENDING', payments: [{ invoiceNo: 'INV-1', amount: 150000 }] });
+    return s;
+  }
+
+  it('SUCCESS dengan nominal cocok → dipenuhi', async () => {
+    const s = withOrder();
+    s.doku.checkStatus.mockResolvedValue({ order: { amount: 150000 }, transaction: { status: 'SUCCESS' }, channel: { id: 'QRIS' } });
+    const fulfill = vi.spyOn(s.service, 'fulfill').mockResolvedValue(true);
+    await s.service.reconcile('o1');
+    expect(s.doku.checkStatus).toHaveBeenCalledWith('INV-1');
+    expect(fulfill).toHaveBeenCalledWith('o1', expect.objectContaining({ method: 'QRIS' }));
+  });
+
+  it('SUCCESS dengan nominal berbeda → tidak dipenuhi', async () => {
+    const s = withOrder();
+    s.doku.checkStatus.mockResolvedValue({ order: { amount: 1 }, transaction: { status: 'SUCCESS' } });
+    const fulfill = vi.spyOn(s.service, 'fulfill');
+    await s.service.reconcile('o1');
+    expect(fulfill).not.toHaveBeenCalled();
+  });
+
+  it('FAILED tidak mengubah order; EXPIRED menutupnya', async () => {
+    const s = withOrder();
+    s.doku.checkStatus.mockResolvedValueOnce({ transaction: { status: 'FAILED' } });
+    await expect(s.service.reconcile('o1')).resolves.toMatchObject({ dokuStatus: 'FAILED' });
+    expect(s.prisma.order.updateMany).not.toHaveBeenCalled();
+
+    s.doku.checkStatus.mockResolvedValueOnce({ transaction: { status: 'EXPIRED' } });
+    await s.service.reconcile('o1');
+    expect(s.prisma.order.updateMany).toHaveBeenCalledWith({ where: { id: 'o1', status: 'PENDING' }, data: { status: 'EXPIRED' } });
+  });
+
+  it('order tanpa pembayaran → 404', async () => {
+    const s = setup();
+    s.prisma.order.findUniqueOrThrow.mockResolvedValue({ id: 'o1', payments: [] });
+    await expect(s.service.reconcile('o1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('refund hanya untuk order PAID, dan mencabut aksesnya', async () => {
+    const s = setup();
+    s.tx.order.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(s.service.refund('o1', 'admin-1')).rejects.toBeInstanceOf(BadRequestException);
+    expect(s.tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'o1', status: 'PAID' }, data: { status: 'REFUNDED' } });
+
+    s.tx.order.updateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(s.service.refund('o1', 'admin-1')).resolves.toEqual({ ok: true });
+    expect(s.tx.enrollment.updateMany).toHaveBeenCalledWith({ where: { orderId: 'o1' }, data: { status: 'REVOKED' } });
+    expect(s.tx.auditLog.create.mock.calls[0][0].data).toMatchObject({ actorId: 'admin-1', action: 'order.refund' });
+  });
+});

@@ -1,0 +1,156 @@
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import type { AuthUser } from '../common/decorators.js';
+import { ContentService } from './content.service.js';
+
+const user = { id: 'u1', email: 'a@a.com', role: 'USER' as const };
+const admin = { id: 'a1', email: 'admin@a.com', role: 'SUPERADMIN' as const };
+
+const lessonRow = (over: Record<string, unknown> = {}, moduleOver: Record<string, unknown> = {}) => ({
+  id: 'l2', isPublished: true, isPreview: false, minTier: 1, unlockAfterLessonId: null,
+  module: { productId: 'p1', isPublished: true, minTier: 1, product: { isPublished: true }, ...moduleOver },
+  ...over,
+});
+
+function setup() {
+  const prisma = {
+    lesson: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
+    lessonProgress: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn() },
+    module: { findMany: vi.fn() },
+    checklistItem: { findUnique: vi.fn() },
+    checklistProgress: { findUnique: vi.fn(), create: vi.fn(), delete: vi.fn() },
+  };
+  const access = { resolve: vi.fn(), requireProduct: vi.fn() };
+  return { service: new ContentService(prisma as any, access as any), prisma, access };
+}
+
+describe('ContentService – akses lesson (via setProgress)', () => {
+  const open = (s: ReturnType<typeof setup>, u: AuthUser = user) => s.service.setProgress(u, 'l2', { completed: true });
+
+  beforeEach(() => vi.useRealTimers());
+
+  it('404 bila lesson tidak ada', async () => {
+    const s = setup();
+    s.prisma.lesson.findUnique.mockResolvedValue(null);
+    await expect(open(s)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it.each([
+    ['lesson draf', lessonRow({ isPublished: false })],
+    ['modul draf', lessonRow({}, { isPublished: false })],
+    ['produk draf', lessonRow({}, { product: { isPublished: false } })],
+  ])('404 untuk USER bila %s', async (_, row) => {
+    const s = setup();
+    s.prisma.lesson.findUnique.mockResolvedValue(row);
+    await expect(open(s)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('SUPERADMIN bisa membuka lesson draf', async () => {
+    const s = setup();
+    s.prisma.lesson.findUnique.mockResolvedValue(lessonRow({ isPublished: false }));
+    s.access.resolve.mockResolvedValue({ tier: Number.MAX_SAFE_INTEGER, isAdmin: true });
+    s.prisma.lessonProgress.upsert.mockResolvedValue({ completedAt: new Date(), lastPositionSec: 0 });
+    await expect(open(s, admin)).resolves.toMatchObject({ completed: true });
+  });
+
+  it('lesson preview terbuka tanpa enrollment', async () => {
+    const s = setup();
+    s.prisma.lesson.findUnique.mockResolvedValue(lessonRow({ isPreview: true }));
+    s.prisma.lessonProgress.upsert.mockResolvedValue({ completedAt: new Date(), lastPositionSec: 0 });
+    await expect(open(s)).resolves.toMatchObject({ completed: true });
+    expect(s.access.resolve).not.toHaveBeenCalled();
+  });
+
+  it('403 tanpa enrollment', async () => {
+    const s = setup();
+    s.prisma.lesson.findUnique.mockResolvedValue(lessonRow());
+    s.access.resolve.mockResolvedValue(null);
+    await expect(open(s)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it.each([
+    ['minTier lesson', lessonRow({ minTier: 2 })],
+    ['minTier modul', lessonRow({}, { minTier: 2 })],
+  ])('403 bila tier member di bawah %s', async (_, row) => {
+    const s = setup();
+    s.prisma.lesson.findUnique.mockResolvedValue(row);
+    s.access.resolve.mockResolvedValue({ tier: 1, isAdmin: false });
+    await expect(open(s)).rejects.toThrow('paket yang lebih tinggi');
+    expect(s.prisma.lessonProgress.upsert).not.toHaveBeenCalled();
+  });
+
+  it('403 bila lesson prasyarat belum selesai, lolos setelah selesai', async () => {
+    const s = setup();
+    s.prisma.lesson.findUnique.mockResolvedValue(lessonRow({ unlockAfterLessonId: 'l1' }));
+    s.access.resolve.mockResolvedValue({ tier: 1, isAdmin: false });
+    s.prisma.lessonProgress.findUnique.mockResolvedValueOnce({ completedAt: null });
+    await expect(open(s)).rejects.toThrow('pelajaran sebelumnya');
+
+    s.prisma.lessonProgress.findUnique.mockResolvedValueOnce({ completedAt: new Date() });
+    s.prisma.lessonProgress.upsert.mockResolvedValue({ completedAt: new Date(), lastPositionSec: 0 });
+    await expect(open(s)).resolves.toMatchObject({ completed: true });
+  });
+});
+
+describe('ContentService.setProgress', () => {
+  function allowed() {
+    const s = setup();
+    s.prisma.lesson.findUnique.mockResolvedValue(lessonRow());
+    s.access.resolve.mockResolvedValue({ tier: 1, isAdmin: false });
+    s.prisma.lessonProgress.upsert.mockResolvedValue({ completedAt: null, lastPositionSec: 10 });
+    return s;
+  }
+
+  it('hanya menyimpan posisi tanpa mengubah status selesai', async () => {
+    const s = allowed();
+    await s.service.setProgress(user, 'l2', { lastPositionSec: 10 });
+    expect(s.prisma.lessonProgress.upsert.mock.calls[0][0].update).toEqual({ lastPositionSec: 10 });
+  });
+
+  it('completed=false menghapus tanda selesai', async () => {
+    const s = allowed();
+    await s.service.setProgress(user, 'l2', { completed: false });
+    expect(s.prisma.lessonProgress.upsert.mock.calls[0][0].update).toEqual({ completedAt: null });
+  });
+});
+
+describe('ContentService.getCourse – status locked', () => {
+  it('mengunci lesson di atas tier member dan lesson yang prasyaratnya belum selesai', async () => {
+    const s = setup();
+    s.access.requireProduct.mockResolvedValue({ product: { id: 'p1', slug: 'k', title: 'K' }, access: { tier: 1, isAdmin: false } });
+    s.prisma.module.findMany.mockResolvedValue([
+      {
+        id: 'm1', minTier: 1, lessons: [
+          { id: 'a', minTier: 1, unlockAfterLessonId: null },
+          { id: 'b', minTier: 1, unlockAfterLessonId: 'a' },
+          { id: 'c', minTier: 1, unlockAfterLessonId: 'x' },
+          { id: 'd', minTier: 2, unlockAfterLessonId: null },
+        ],
+      },
+      { id: 'm2', minTier: 2, lessons: [{ id: 'e', minTier: 1, unlockAfterLessonId: null }] },
+    ]);
+    s.prisma.lessonProgress.findMany.mockResolvedValue([{ lessonId: 'a', completedAt: new Date(), lastPositionSec: 30 }]);
+
+    const res = await s.service.getCourse(user, 'k');
+    const locked = Object.fromEntries(res.modules.flatMap((m: any) => m.lessons.map((l: any) => [l.id, l.locked])));
+    expect(locked).toEqual({ a: false, b: false, c: true, d: true, e: true });
+    expect(res.modules[0].lessons[0]).toMatchObject({ completed: true, lastPositionSec: 30 });
+  });
+});
+
+describe('ContentService.toggleChecklist', () => {
+  it('403 tanpa akses ke produk item', async () => {
+    const s = setup();
+    s.prisma.checklistItem.findUnique.mockResolvedValue({ id: 'c1', productId: 'p1' });
+    s.access.resolve.mockResolvedValue(null);
+    await expect(s.service.toggleChecklist(user, 'c1')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('mencentang lalu membatalkan', async () => {
+    const s = setup();
+    s.prisma.checklistItem.findUnique.mockResolvedValue({ id: 'c1', productId: 'p1' });
+    s.access.resolve.mockResolvedValue({ tier: 1, isAdmin: false });
+    s.prisma.checklistProgress.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'x' });
+    await expect(s.service.toggleChecklist(user, 'c1')).resolves.toEqual({ done: true });
+    await expect(s.service.toggleChecklist(user, 'c1')).resolves.toEqual({ done: false });
+  });
+});
