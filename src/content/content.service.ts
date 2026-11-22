@@ -20,12 +20,17 @@ export class ContentService {
             isPublished: true,
             enrollments: { some: { userId: user.id, status: 'ACTIVE', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } },
           },
-      select: { id: true, slug: true, title: true, description: true, coverUrl: true },
+      select: {
+        id: true, slug: true, title: true, description: true, coverUrl: true,
+        enrollments: { where: { userId: user.id }, select: { tier: true } },
+      },
       orderBy: { createdAt: 'asc' },
     });
     return Promise.all(
-      products.map(async (p) => {
-        const lessonWhere = { isPublished: true, module: { productId: p.id, isPublished: true } };
+      products.map(async ({ enrollments, ...p }) => {
+        // Persentase hanya dari lesson yang bisa dibuka dengan paket member (superadmin: semua)
+        const tierFilter = admin ? {} : { minTier: { lte: enrollments[0]?.tier ?? 0 } };
+        const lessonWhere = { isPublished: true, ...tierFilter, module: { productId: p.id, isPublished: true, ...tierFilter } };
         const [total, done] = await Promise.all([
           this.prisma.lesson.count({ where: lessonWhere }),
           this.prisma.lessonProgress.count({ where: { userId: user.id, completedAt: { not: null }, lesson: lessonWhere } }),

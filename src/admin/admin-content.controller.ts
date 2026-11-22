@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
 import { mapPrismaErrors as guard } from '../common/prisma-errors.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -107,13 +107,19 @@ export class AdminContentController {
 
   @Post('modules/:id/lessons')
   async createLesson(@CurrentUser() u: AuthUser, @Param('id', uuid()) moduleId: string, @Body() dto: D.CreateLessonDto) {
+    if (dto.unlockAfterLessonId) await this.assertUnlockTarget(null, moduleId, dto.unlockAfterLessonId);
     const max = await this.prisma.lesson.aggregate({ where: { moduleId }, _max: { position: true } });
     return guard(async () =>
       this.done(u, 'lesson.create', 'Lesson', await this.prisma.lesson.create({ data: { ...dto, moduleId, position: (max._max.position ?? 0) + 1 } })));
   }
 
   @Patch('lessons/:id')
-  updateLesson(@CurrentUser() u: AuthUser, @Param('id', uuid()) id: string, @Body() dto: D.UpdateLessonDto) {
+  async updateLesson(@CurrentUser() u: AuthUser, @Param('id', uuid()) id: string, @Body() dto: D.UpdateLessonDto) {
+    if (dto.unlockAfterLessonId) {
+      const lesson = await this.prisma.lesson.findUnique({ where: { id }, select: { moduleId: true } });
+      if (!lesson) throw new NotFoundException('Data tidak ditemukan.');
+      await this.assertUnlockTarget(id, lesson.moduleId, dto.unlockAfterLessonId);
+    }
     return guard(async () => this.done(u, 'lesson.update', 'Lesson', await this.prisma.lesson.update({ where: { id }, data: dto })));
   }
 
@@ -321,6 +327,32 @@ export class AdminContentController {
   async deleteChecklistItem(@CurrentUser() u: AuthUser, @Param('id', uuid()) id: string) {
     await guard(() => this.prisma.checklistItem.delete({ where: { id } }));
     await this.audit.log(u.id, 'checklist.delete', 'ChecklistItem', id);
+  }
+
+  /**
+   * Prasyarat harus lesson lain di kelas yang sama dan tidak boleh membentuk lingkaran
+   * (A menunggu B, B menunggu A) — lesson seperti itu terkunci selamanya.
+   */
+  private async assertUnlockTarget(lessonId: string | null, moduleId: string, targetId: string) {
+    if (targetId === lessonId) throw new BadRequestException('Lesson tidak bisa menjadi prasyarat dirinya sendiri.');
+    const [target, mod] = await Promise.all([
+      this.prisma.lesson.findUnique({ where: { id: targetId }, select: { module: { select: { productId: true } } } }),
+      this.prisma.module.findUnique({ where: { id: moduleId }, select: { productId: true } }),
+    ]);
+    if (!mod) throw new NotFoundException('Modul tidak ditemukan.');
+    if (!target) throw new NotFoundException('Lesson prasyarat tidak ditemukan.');
+    if (target.module.productId !== mod.productId) throw new BadRequestException('Prasyarat harus lesson di kelas yang sama.');
+    if (!lessonId) return; // lesson baru belum bisa ditunggu lesson lain
+    // Telusuri rantai prasyarat dari target; bila kembali ke lesson ini, terbentuk lingkaran
+    const seen = new Set<string>();
+    for (let cur: string | null = targetId; cur && !seen.has(cur); ) {
+      if (cur === lessonId) throw new BadRequestException('Prasyarat membentuk lingkaran.');
+      seen.add(cur);
+      const row: { unlockAfterLessonId: string | null } | null = await this.prisma.lesson.findUnique({
+        where: { id: cur }, select: { unlockAfterLessonId: true },
+      });
+      cur = row?.unlockAfterLessonId ?? null;
+    }
   }
 
   private assertSameSet(existing: string[], given: string[]) {

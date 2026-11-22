@@ -1,0 +1,52 @@
+/**
+ * Dicek saat server start (ConfigModule.validate): konfigurasi yang salah membuat server
+ * berhenti dengan pesan jelas, bukan error di tengah transaksi pembeli.
+ */
+export function validateEnv(env: Record<string, unknown>) {
+  const get = (k: string) => (typeof env[k] === 'string' ? (env[k] as string).trim() : '');
+  const errors: string[] = [];
+  const isUrl = (v: string, https = false) => {
+    try {
+      const u = new URL(v);
+      return https ? u.protocol === 'https:' : u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  };
+
+  if (!/^postgres(ql)?:\/\//.test(get('DATABASE_URL'))) errors.push('DATABASE_URL wajib diisi (postgresql://...)');
+  if (get('JWT_ACCESS_SECRET').length < 32) errors.push('JWT_ACCESS_SECRET minimal 32 karakter (buat dengan: openssl rand -hex 32)');
+  if (get('REFRESH_TTL_DAYS') && !/^[1-9]\d*$/.test(get('REFRESH_TTL_DAYS'))) errors.push('REFRESH_TTL_DAYS harus bilangan bulat positif');
+  if (get('PORT') && !/^\d{2,5}$/.test(get('PORT'))) errors.push('PORT tidak valid');
+  if (get('DOKU_BASE_URL') && !isUrl(get('DOKU_BASE_URL'), true)) errors.push('DOKU_BASE_URL harus URL https');
+  for (const k of ['APP_URL', 'CHECKOUT_RETURN_URL']) if (get(k) && !isUrl(get(k))) errors.push(`${k} harus URL yang valid`);
+  for (const origin of get('FRONTEND_URL').split(',').map((s) => s.trim()).filter(Boolean)) {
+    if (!isUrl(origin)) errors.push(`FRONTEND_URL berisi URL tidak valid: ${origin}`);
+  }
+
+  if (get('NODE_ENV') === 'production') {
+    if (!get('FRONTEND_URL')) errors.push('FRONTEND_URL wajib di produksi (dipakai untuk CORS)');
+    if (!isUrl(get('APP_URL'), true)) errors.push('APP_URL wajib URL https di produksi (dipakai untuk notifikasi DOKU)');
+    if (!get('DOKU_CLIENT_ID') || !get('DOKU_SECRET_KEY')) errors.push('DOKU_CLIENT_ID dan DOKU_SECRET_KEY wajib di produksi');
+    if (get('DOKU_BASE_URL').includes('sandbox')) errors.push('DOKU_BASE_URL masih sandbox di produksi');
+  }
+
+  if (errors.length) throw new Error(`Konfigurasi .env tidak valid:\n  - ${errors.join('\n  - ')}`);
+  return env;
+}
+
+/** Nilai `trust proxy` Express dari TRUST_PROXY: "true", jumlah hop ("1"), atau daftar alamat/subnet. */
+export function parseTrustProxy(v: string | undefined): boolean | number | string | undefined {
+  const s = v?.trim();
+  if (!s || s === 'false') return undefined;
+  if (s === 'true') return true;
+  if (/^\d+$/.test(s)) return Number(s);
+  return s;
+}
+
+/** Origin CORS dari FRONTEND_URL. Kosong: diizinkan semua hanya di luar produksi. */
+export function corsOrigins(frontendUrl: string | undefined, nodeEnv: string | undefined): string[] | boolean {
+  const list = (frontendUrl ?? '').split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
+  if (list.length) return list;
+  return nodeEnv !== 'production';
+}

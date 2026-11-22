@@ -8,8 +8,8 @@ const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 function setup() {
   const prisma = {
     user: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
-    session: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-    passwordResetToken: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    session: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
+    passwordResetToken: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
     $transaction: vi.fn(async (ops: unknown[]) => ops),
   };
   const jwt = { signAsync: vi.fn().mockResolvedValue('access.jwt') };
@@ -129,5 +129,33 @@ describe('AuthService', () => {
     prisma.user.findUniqueOrThrow.mockResolvedValue({ id: 'u1', passwordHash: hash });
     await expect(service.changePassword('u1', 'salah', 'baru-12345')).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  describe('pembersihan data lama', () => {
+    it('saat login, sesi kedaluwarsa dan sesi yang dicabut > 7 hari milik user itu dihapus', async () => {
+      const { service, prisma } = setup();
+      prisma.user.findUnique.mockResolvedValue({ id: 'u1', role: 'USER', isActive: true, passwordHash: hash });
+      await service.login('a@a.com', 'benar-123', {});
+      const where = prisma.session.deleteMany.mock.calls[0][0].where;
+      expect(where.userId).toBe('u1');
+      const [expired, revoked] = where.OR;
+      expect(Math.abs(expired.expiresAt.lt.getTime() - Date.now())).toBeLessThan(1000);
+      expect(Math.abs(revoked.revokedAt.lt.getTime() - (Date.now() - 7 * 86_400_000))).toBeLessThan(1000);
+    });
+
+    it('sesi yang baru dibuat tidak ikut terhapus (pembersihan dilakukan sebelum membuat sesi baru)', async () => {
+      const { service, prisma } = setup();
+      prisma.user.findUnique.mockResolvedValue({ id: 'u1', role: 'USER', isActive: true, passwordHash: hash });
+      await service.login('a@a.com', 'benar-123', {});
+      expect(prisma.session.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(prisma.session.create.mock.invocationCallOrder[0]);
+    });
+
+    it('token atur password yang kedaluwarsa atau sudah dipakai dihapus', async () => {
+      const { service, prisma } = setup();
+      await service.createPasswordToken('u1');
+      expect(prisma.passwordResetToken.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', OR: [{ expiresAt: { lt: expect.any(Date) } }, { usedAt: { not: null } }] },
+      });
+    });
   });
 });

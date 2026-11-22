@@ -50,6 +50,17 @@ describe('DTO admin', () => {
     });
   });
 
+  describe('UpdateLessonDto', () => {
+    it('null diizinkan untuk melepas video atau prasyarat', async () => {
+      await expect(validate(D.UpdateLessonDto, { videoAssetId: null, unlockAfterLessonId: null })).resolves.toMatchObject({ videoAssetId: null, unlockAfterLessonId: null });
+    });
+
+    it('tetap harus UUID bila diisi, dan field lain tetap tervalidasi', async () => {
+      await rejects(D.UpdateLessonDto, { unlockAfterLessonId: 'bukan-uuid' });
+      await rejects(D.UpdateLessonDto, { slug: 'Bukan Slug' });
+    });
+  });
+
   describe('ReorderDto', () => {
     it('hanya menerima array UUID', async () => {
       await rejects(D.ReorderDto, { ids: ['bukan-uuid'] });

@@ -9,6 +9,7 @@ const prismaError = (code: string) => new Prisma.PrismaClientKnownRequestError('
 /** Delegate Prisma tiruan dengan semua method yang dipakai controller. */
 const delegate = () => ({
   findMany: vi.fn().mockResolvedValue([]),
+  findUnique: vi.fn().mockResolvedValue(null),
   findUniqueOrThrow: vi.fn(),
   create: vi.fn(async ({ data }: any) => ({ id: 'new-id', ...data })),
   update: vi.fn(async ({ where, data }: any) => ({ ...where, ...data })),
@@ -184,6 +185,60 @@ describe('AdminContentController', () => {
       const { ctrl, prisma } = setup();
       await ctrl.updateStyleEntry(admin, 'e1', { name: 'Baru' });
       expect(prisma.styleEntry.update.mock.calls[0][0].data.settings).toBeUndefined();
+    });
+  });
+
+  describe('prasyarat lesson (unlockAfterLessonId)', () => {
+    /** Graf lesson tiruan: id → { produk, prasyarat } */
+    function withLessons(graph: Record<string, { product: string; after?: string | null }>, moduleProduct = 'p1') {
+      const s = setup();
+      s.prisma.module.findUnique.mockResolvedValue({ productId: moduleProduct });
+      s.prisma.lesson.findUnique.mockImplementation(async ({ where, select }: any) => {
+        const l = graph[where.id];
+        if (!l) return null;
+        if (select?.moduleId) return { moduleId: 'm1' };
+        if (select?.unlockAfterLessonId) return { unlockAfterLessonId: l.after ?? null };
+        return { module: { productId: l.product } };
+      });
+      return s;
+    }
+
+    it('lesson tidak boleh menjadi prasyarat dirinya sendiri', async () => {
+      const s = withLessons({ a: { product: 'p1' } });
+      await expect(s.ctrl.updateLesson(admin, 'a', { unlockAfterLessonId: 'a' })).rejects.toThrow('dirinya sendiri');
+    });
+
+    it('prasyarat harus dari kelas yang sama', async () => {
+      const s = withLessons({ x: { product: 'p-lain' } });
+      await expect(s.ctrl.createLesson(admin, 'm1', { slug: 'b', title: 'B', unlockAfterLessonId: 'x' })).rejects.toThrow('kelas yang sama');
+      expect(s.prisma.lesson.create).not.toHaveBeenCalled();
+    });
+
+    it('404 bila lesson prasyarat tidak ada', async () => {
+      const s = withLessons({});
+      await expect(s.ctrl.createLesson(admin, 'm1', { slug: 'b', title: 'B', unlockAfterLessonId: 'zzz' })).rejects.toThrow('prasyarat tidak ditemukan');
+    });
+
+    it('menolak lingkaran tidak langsung: a → c sementara c → b → a', async () => {
+      const s = withLessons({ a: { product: 'p1' }, b: { product: 'p1', after: 'a' }, c: { product: 'p1', after: 'b' } });
+      await expect(s.ctrl.updateLesson(admin, 'a', { unlockAfterLessonId: 'c' })).rejects.toThrow('lingkaran');
+      expect(s.prisma.lesson.update).not.toHaveBeenCalled();
+    });
+
+    it('rantai lurus diterima: c → b sementara b → a', async () => {
+      const s = withLessons({ a: { product: 'p1' }, b: { product: 'p1', after: 'a' }, c: { product: 'p1' } });
+      await expect(s.ctrl.updateLesson(admin, 'c', { unlockAfterLessonId: 'b' })).resolves.toBeDefined();
+    });
+
+    it('lingkaran lama di data tidak membuat pengecekan berputar selamanya', async () => {
+      const s = withLessons({ a: { product: 'p1' }, x: { product: 'p1', after: 'y' }, y: { product: 'p1', after: 'x' } });
+      await expect(s.ctrl.updateLesson(admin, 'a', { unlockAfterLessonId: 'x' })).resolves.toBeDefined();
+    });
+
+    it('null menghapus prasyarat tanpa pengecekan', async () => {
+      const s = withLessons({});
+      await s.ctrl.updateLesson(admin, 'a', { unlockAfterLessonId: null });
+      expect(s.prisma.lesson.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: { unlockAfterLessonId: null } });
     });
   });
 });

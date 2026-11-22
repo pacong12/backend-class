@@ -63,6 +63,9 @@ export class AuthService {
 
   /** Token sekali pakai untuk atur password pertama (setelah bayar) atau reset. Mengembalikan token mentah. */
   async createPasswordToken(userId: string, ttlHours = 72) {
+    await this.prisma.passwordResetToken.deleteMany({
+      where: { userId, OR: [{ expiresAt: { lt: new Date() } }, { usedAt: { not: null } }] },
+    });
     const token = randomBytes(32).toString('base64url');
     await this.prisma.passwordResetToken.create({
       data: { userId, tokenHash: sha256(token), expiresAt: new Date(Date.now() + ttlHours * 3_600_000) },
@@ -83,6 +86,12 @@ export class AuthService {
   }
 
   private async issueTokens(userId: string, role: string, meta: { ip?: string; userAgent?: string }) {
+    // Bersihkan sesi lama user ini supaya tabel Session tidak menumpuk:
+    // yang sudah kedaluwarsa, atau sudah dicabut lebih dari 7 hari lalu (masih disimpan sebentar untuk penelusuran)
+    const now = Date.now();
+    await this.prisma.session.deleteMany({
+      where: { userId, OR: [{ expiresAt: { lt: new Date(now) } }, { revokedAt: { lt: new Date(now - 7 * DAY) } }] },
+    });
     const refreshToken = randomBytes(48).toString('base64url');
     const ttlDays = Number(this.config.get('REFRESH_TTL_DAYS') ?? 30);
     await this.prisma.session.create({

@@ -1,7 +1,7 @@
-import { PartialType } from '@nestjs/swagger';
+import { OmitType, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsDefined, IsEnum, IsInt, IsOptional, IsString, IsUUID, IsUrl, Matches, MaxLength, Min, ValidateNested,
+  ArrayMaxSize, IsArray, IsBoolean, IsDefined, IsEnum, IsInt, IsOptional, IsString, IsUUID, IsUrl, Matches, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -52,7 +52,12 @@ export class CreateLessonDto {
   @IsOptional() @IsBoolean() isPublished?: boolean;
   @IsOptional() @IsUUID() unlockAfterLessonId?: string;
 }
-export class UpdateLessonDto extends PartialType(CreateLessonDto) {}
+export class UpdateLessonDto extends PartialType(OmitType(CreateLessonDto, ['videoAssetId', 'unlockAfterLessonId'] as const)) {
+  /** null = lepas video */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() videoAssetId?: string | null;
+  /** null = hapus prasyarat */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() unlockAfterLessonId?: string | null;
+}
 
 export class ReorderDto {
   @IsArray() @ArrayMaxSize(500) @IsUUID(undefined, { each: true }) ids: string[];

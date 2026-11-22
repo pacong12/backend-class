@@ -13,8 +13,9 @@ const lessonRow = (over: Record<string, unknown> = {}, moduleOver: Record<string
 
 function setup() {
   const prisma = {
-    lesson: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
-    lessonProgress: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn() },
+    lesson: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), count: vi.fn().mockResolvedValue(0) },
+    product: { findMany: vi.fn() },
+    lessonProgress: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), count: vi.fn().mockResolvedValue(0) },
     module: { findMany: vi.fn() },
     checklistItem: { findUnique: vi.fn() },
     checklistProgress: { findUnique: vi.fn(), create: vi.fn(), delete: vi.fn() },
@@ -152,5 +153,29 @@ describe('ContentService.toggleChecklist', () => {
     s.prisma.checklistProgress.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'x' });
     await expect(s.service.toggleChecklist(user, 'c1')).resolves.toEqual({ done: true });
     await expect(s.service.toggleChecklist(user, 'c1')).resolves.toEqual({ done: false });
+  });
+});
+
+describe('ContentService.listCourses – persentase progres', () => {
+  it('penyebut hanya lesson yang bisa dibuka dengan tier member', async () => {
+    const s = setup();
+    s.prisma.product.findMany.mockResolvedValue([{ id: 'p1', slug: 'k', title: 'K', enrollments: [{ tier: 1 }] }]);
+    s.prisma.lesson.count.mockResolvedValue(3);
+    s.prisma.lessonProgress.count.mockResolvedValue(3);
+    const [c] = await s.service.listCourses(user);
+
+    expect(s.prisma.lesson.count.mock.calls[0][0].where).toEqual({
+      isPublished: true, minTier: { lte: 1 }, module: { productId: 'p1', isPublished: true, minTier: { lte: 1 } },
+    });
+    expect(s.prisma.lessonProgress.count.mock.calls[0][0].where.lesson).toEqual(s.prisma.lesson.count.mock.calls[0][0].where);
+    expect(c).toMatchObject({ lessonCount: 3, completedCount: 3, progressPercent: 100 });
+    expect(c).not.toHaveProperty('enrollments');
+  });
+
+  it('superadmin: semua lesson terbit dihitung tanpa batas tier', async () => {
+    const s = setup();
+    s.prisma.product.findMany.mockResolvedValue([{ id: 'p1', slug: 'k', title: 'K', enrollments: [] }]);
+    await s.service.listCourses(admin);
+    expect(s.prisma.lesson.count.mock.calls[0][0].where).toEqual({ isPublished: true, module: { productId: 'p1', isPublished: true } });
   });
 });
