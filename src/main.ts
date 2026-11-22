@@ -3,6 +3,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { noStoreByDefault } from './common/cache-control.js';
@@ -22,7 +23,9 @@ async function bootstrap() {
   app.use(noStoreByDefault);
   app.use(helmet());
   app.use(requireJson);
-  app.enableCors({ origin: corsOrigins(process.env.FRONTEND_URL, process.env.NODE_ENV) });
+  app.use(cookieParser());
+  // credentials: browser boleh mengirim cookie refresh ke API (hanya dari origin di FRONTEND_URL)
+  app.enableCors({ origin: corsOrigins(process.env.FRONTEND_URL, process.env.NODE_ENV), credentials: true });
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new ProblemDetailsFilter(app.get(HttpAdapterHost)));
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));

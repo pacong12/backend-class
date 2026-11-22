@@ -142,6 +142,8 @@ export class AuthService {
       },
     });
     const accessToken = await this.jwt.signAsync({ sub: userId, role });
-    return { accessToken, refreshToken };
+    const { exp } = this.jwt.decode<{ exp: number }>(accessToken);
+    // expiresIn (detik): frontend bisa me-refresh sebelum access token habis
+    return { accessToken, refreshToken, expiresIn: exp - Math.floor(Date.now() / 1000), refreshTtlDays: ttlDays };
   }
 }

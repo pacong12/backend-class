@@ -13,7 +13,7 @@ function setup() {
     passwordResetToken: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), deleteMany: vi.fn(), count: vi.fn().mockResolvedValue(0) },
     $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(prisma) : arg)),
   };
-  const jwt = { signAsync: vi.fn().mockResolvedValue('access.jwt') };
+  const jwt = { signAsync: vi.fn().mockResolvedValue('access.jwt'), decode: vi.fn(() => ({ exp: Math.floor(Date.now() / 1000) + 900 })) };
   const config = { get: vi.fn((k: string) => (k === 'FRONTEND_URL' ? 'https://kelas.test, https://admin.kelas.test' : undefined)) };
   const mail = { send: vi.fn().mockResolvedValue(true), brand: 'Kelas Uji' };
   const loginThrottle = { registerAttempt: vi.fn(), clear: vi.fn() };
@@ -60,6 +60,8 @@ describe('AuthService', () => {
       const res = await service.login('a@a.com', 'benar-123', { ip: '1.2.3.4', userAgent: 'vitest' });
 
       expect(res.accessToken).toBe('access.jwt');
+      expect(res.expiresIn).toBeGreaterThan(890);
+      expect(res.refreshTtlDays).toBe(30);
       expect(jwt.signAsync).toHaveBeenCalledWith({ sub: 'u1', role: 'USER' });
       const saved = prisma.session.create.mock.calls[0][0].data;
       expect(saved.refreshTokenHash).toBe(sha256(res.refreshToken));

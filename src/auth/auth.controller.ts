@@ -1,14 +1,21 @@
-import { Body, Controller, Get, HttpCode, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, type AuthUser } from '../common/decorators.js';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { ChangePasswordDto, ForgotPasswordDto, LoginDto, RefreshDto, SetPasswordDto, UpdateProfileDto } from './auth.dto.js';
 import { AccountService } from './account.service.js';
 import { AuthService } from './auth.service.js';
+import { clearRefreshCookie, readRefreshToken, setRefreshCookie } from './refresh-cookie.js';
 
 /** IP & perangkat untuk dicatat di sesi login */
 const meta = (req: Request) => ({ ip: req.ip, userAgent: req.headers['user-agent'] });
+
+/** Refresh token ke cookie httpOnly; body hanya berisi access token. */
+function respondWithTokens(res: Response, t: { accessToken: string; refreshToken: string; expiresIn: number; refreshTtlDays: number }) {
+  setRefreshCookie(res, t.refreshToken, t.refreshTtlDays);
+  return { accessToken: t.accessToken, expiresIn: t.expiresIn };
+}
 
 @ApiTags('Auth & akun member')
 @ApiBearerAuth()
@@ -19,29 +26,38 @@ export class AuthController {
     private readonly account: AccountService,
   ) {}
 
-  /** Login dengan email & password → accessToken (15 menit) + refreshToken */
+  /** Login → `{ accessToken, expiresIn }`; refresh token dipasang sebagai cookie httpOnly (pakai `credentials: 'include'`) */
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(200)
   @Post('login')
-  login(@Body() dto: LoginDto, @Req() req: Request) {
-    return this.auth.login(dto.email, dto.password, meta(req));
+  async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return respondWithTokens(res, await this.auth.login(dto.email, dto.password, meta(req)));
   }
 
-  /** Tukar refreshToken dengan pasangan token baru (token lama langsung tidak berlaku) */
+  /** Access token baru dari cookie refresh (dirotasi: cookie lama langsung tidak berlaku). Body boleh kosong */
   @Public()
   @HttpCode(200)
   @Post('refresh')
-  refresh(@Body() dto: RefreshDto, @Req() req: Request) {
-    return this.auth.refresh(dto.refreshToken, meta(req));
+  async refresh(@Body() dto: RefreshDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const token = readRefreshToken(req, dto.refreshToken);
+    if (!token) throw new UnauthorizedException('Sesi sudah habis.');
+    try {
+      return respondWithTokens(res, await this.auth.refresh(token, meta(req)));
+    } catch (e) {
+      clearRefreshCookie(res); // cookie yang sudah tidak berlaku dibuang dari browser
+      throw e;
+    }
   }
 
-  /** Cabut refreshToken (logout di perangkat ini) */
+  /** Logout di perangkat ini: sesi dicabut & cookie dihapus */
   @Public()
   @HttpCode(204)
   @Post('logout')
-  async logout(@Body() dto: RefreshDto) {
-    await this.auth.logout(dto.refreshToken);
+  async logout(@Body() dto: RefreshDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const token = readRefreshToken(req, dto.refreshToken);
+    if (token) await this.auth.logout(token);
+    clearRefreshCookie(res);
   }
 
   /** Atur password lewat token dari email (atur pertama kali / reset); semua sesi lama dicabut */
@@ -62,11 +78,12 @@ export class AuthController {
     await this.auth.requestPasswordReset(dto.email);
   }
 
-  /** Ganti password dengan password lama; semua sesi lain dicabut */
+  /** Ganti password dengan password lama; semua sesi dicabut (perlu login ulang) */
   @HttpCode(204)
   @Post('change-password')
-  async changePassword(@CurrentUser() user: AuthUser, @Body() dto: ChangePasswordDto) {
+  async changePassword(@CurrentUser() user: AuthUser, @Body() dto: ChangePasswordDto, @Res({ passthrough: true }) res: Response) {
     await this.auth.changePassword(user.id, dto.currentPassword, dto.newPassword);
+    clearRefreshCookie(res); // semua sesi dicabut, termasuk yang ini → login ulang
   }
 
   /** Profil + kelas yang aksesnya aktif */

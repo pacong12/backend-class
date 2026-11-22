@@ -5,8 +5,9 @@ export class LoginDto {
   @IsString() @MaxLength(200) password: string;
 }
 
+/** Browser: kosongkan body, refresh token dibaca dari cookie. Klien non-browser boleh mengirimnya di sini. */
 export class RefreshDto {
-  @IsString() refreshToken: string;
+  @IsOptional() @IsString() @MaxLength(200) refreshToken?: string;
 }
 
 export class ChangePasswordDto {

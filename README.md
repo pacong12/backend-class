@@ -42,6 +42,27 @@ npm run start:dev
 | `src/mail` | Resend + template email |
 | `src/config` | Validasi `.env` saat start |
 
+## Login dari frontend
+
+Refresh token disimpan di cookie `httpOnly` (tidak bisa dibaca JavaScript), access token di memori:
+
+```ts
+// login & refresh: kirim cookie → credentials: 'include'
+const { accessToken, expiresIn } = await fetch(`${API}/api/auth/login`, {
+  method: 'POST', credentials: 'include',
+  headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }),
+}).then((r) => r.json());
+
+// panggilan lain: Authorization: Bearer <accessToken>
+// sebelum expiresIn habis (atau saat 401): POST /api/auth/refresh dengan credentials: 'include' (body kosong)
+// logout: POST /api/auth/logout dengan credentials: 'include'
+```
+
+- Jangan simpan `accessToken` di `localStorage`; simpan di memori (state aplikasi).
+- Cookie: `HttpOnly; Secure (produksi); SameSite=Strict; Path=/api/auth`. Frontend dan API harus satu
+  situs (mis. `kelas.domain.com` & `api.domain.com`), dan origin frontend terdaftar di `FRONTEND_URL`.
+- Klien non-browser (mis. aplikasi mobile) boleh mengirim `refreshToken` di body `/auth/refresh` & `/auth/logout`.
+
 ## Respons & error
 
 Mengikuti RFC 9110 (status HTTP) dan RFC 9457 (format error). Semua error berbentuk
