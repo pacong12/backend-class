@@ -62,7 +62,7 @@ describe('AuthService', () => {
       expect(res.accessToken).toBe('access.jwt');
       expect(res.expiresIn).toBeGreaterThan(890);
       expect(res.refreshTtlDays).toBe(30);
-      expect(jwt.signAsync).toHaveBeenCalledWith({ sub: 'u1', role: 'USER' });
+      expect(jwt.signAsync).toHaveBeenCalledWith({ sub: 'u1', role: 'USER', iatMs: expect.any(Number) });
       const saved = prisma.session.create.mock.calls[0][0].data;
       expect(saved.refreshTokenHash).toBe(sha256(res.refreshToken));
       expect(saved.refreshTokenHash).not.toBe(res.refreshToken);

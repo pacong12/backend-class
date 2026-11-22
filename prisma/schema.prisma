@@ -82,6 +82,8 @@ model User {
   isActive     Boolean   @default(true)
   /// Kosong = email belum terbukti milik pemilik akun (daftar sendiri tanpa klik tautan verifikasi)
   emailVerifiedAt DateTime?
+  /// Password diganti / sesi dicabut paksa: access token yang terbit sebelum waktu ini ditolak
+  credentialsChangedAt DateTime?
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt

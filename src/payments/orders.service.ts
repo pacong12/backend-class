@@ -249,7 +249,7 @@ export class OrdersService {
         // Akun daftar-sendiri yang emailnya belum terbukti: siapa pun bisa mendaftar memakai email orang
         // lain. Supaya akses yang dibayar pemilik email tidak jatuh ke pendaftar itu, password diganti acak,
         // semua sesi dicabut, dan tautan atur password dikirim ke email tersebut (seperti akun baru).
-        user = await tx.user.update({ where: { id: user.id }, data: { passwordHash: await argon2.hash(randomBytes(32).toString('hex')) } });
+        user = await tx.user.update({ where: { id: user.id }, data: { passwordHash: await argon2.hash(randomBytes(32).toString('hex')), credentialsChangedAt: now } });
         await tx.session.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: now } });
         isNewUser = true;
       }
