@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
+import { MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -14,6 +15,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly mail: MailService,
   ) {}
 
   hashPassword(pw: string) {
@@ -59,6 +61,26 @@ export class AuthService {
       this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await this.hashPassword(next) } }),
       this.prisma.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }),
     ]);
+  }
+
+  /**
+   * Lupa password. Pemanggil selalu mendapat respons yang sama, terdaftar atau tidak,
+   * supaya endpoint ini tidak bisa dipakai menebak email siapa saja yang punya akun.
+   */
+  async requestPasswordReset(email: string) {
+    const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+    if (!user || !user.isActive) return;
+    // Jeda 1 menit per akun: mencegah inbox pembeli dibanjiri email reset
+    const recent = await this.prisma.passwordResetToken.count({
+      where: { userId: user.id, usedAt: null, createdAt: { gt: new Date(Date.now() - 60_000) } },
+    });
+    if (recent > 0) return;
+    const token = await this.createPasswordToken(user.id, 2);
+    const link = `${this.config.get('FRONTEND_URL')?.split(',')[0]?.trim() ?? ''}/atur-password?token=${token}`;
+    await this.mail.send(user.email, 'Atur ulang password',
+      `Halo ${user.name}, klik tautan ini untuk membuat password baru (berlaku 2 jam): ${link}
+` +
+      'Abaikan email ini bila kamu tidak memintanya.');
   }
 
   /** Token sekali pakai untuk atur password pertama (setelah bayar) atau reset. Mengembalikan token mentah. */

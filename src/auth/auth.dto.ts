@@ -1,4 +1,4 @@
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
 
 export class LoginDto {
   @IsEmail() email: string;
@@ -17,4 +17,14 @@ export class ChangePasswordDto {
 export class SetPasswordDto {
   @IsString() token: string;
   @IsString() @MinLength(8) @MaxLength(200) newPassword: string;
+}
+
+export class ForgotPasswordDto {
+  @IsEmail() @MaxLength(200) email: string;
+}
+
+export class UpdateProfileDto {
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
+  /** null = hapus nomor HP */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @Matches(/^\+?[0-9]{8,15}$/) phone?: string | null;
 }
