@@ -127,7 +127,7 @@ await prisma.coupon.create({ data: { code: 'DEMO10', type: 'PERCENT', value: 10,
 const passwordHash = await argon2.hash(PASSWORD);
 for (const m of MEMBERS) {
   await prisma.user.create({
-    data: { email: m.email, name: m.name, passwordHash, enrollments: { create: { productId: product.id, planCode: m.plan, tier: m.tier } } },
+    data: { email: m.email, name: m.name, passwordHash, emailVerifiedAt: new Date(), enrollments: { create: { productId: product.id, planCode: m.plan, tier: m.tier } } },
   });
 }
 

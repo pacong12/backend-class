@@ -12,8 +12,8 @@ if (password.length < 10) throw new Error('SUPERADMIN_PASSWORD minimal 10 karakt
 
 const user = await prisma.user.upsert({
   where: { email },
-  update: { role: 'SUPERADMIN', isActive: true },
-  create: { email, name: 'Super Admin', role: 'SUPERADMIN', passwordHash: await argon2.hash(password) },
+  update: { role: 'SUPERADMIN', isActive: true, emailVerifiedAt: new Date() },
+  create: { email, name: 'Super Admin', role: 'SUPERADMIN', passwordHash: await argon2.hash(password), emailVerifiedAt: new Date() },
 });
 console.log(`Superadmin siap: ${user.email}`);
 await prisma.$disconnect();
