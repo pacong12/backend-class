@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
 import { AdminProductsService } from './admin-products.service.js';
@@ -20,6 +20,12 @@ export class AdminProductsController {
   @Post('products')
   create(@CurrentUser() u: AuthUser, @Body() dto: D.CreateProductDto) {
     return this.products.create(u, dto);
+  }
+
+  /** Urutan kelas di katalog: kirim semua id produk sesuai urutan tampil yang diinginkan */
+  @Put('products/order')
+  reorder(@CurrentUser() u: AuthUser, @Body() dto: D.ReorderDto) {
+    return this.products.reorder(u, dto.ids);
   }
 
   @Patch('products/:id')

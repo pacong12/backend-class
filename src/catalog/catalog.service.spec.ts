@@ -32,6 +32,7 @@ describe('CatalogService', () => {
     await s.service.list();
     const q = s.prisma.product.findMany.mock.calls[0][0];
     expect(q.where).toEqual({ isPublished: true });
+    expect(q.orderBy).toEqual([{ position: 'asc' }, { createdAt: 'asc' }]); // urutan diatur admin
     expect(q.select.plans.where).toEqual({ isActive: true });
     expect(q.select.modules.where).toEqual({ isPublished: true });
     expect(q.select.modules.select.lessons.where).toEqual({ isPublished: true });

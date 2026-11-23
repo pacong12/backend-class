@@ -138,6 +138,8 @@ model UserToken {
 model Product {
   id             String   @id @default(uuid())
   slug           String   @unique
+  /// Urutan tampil di katalog (kecil = lebih dulu)
+  position       Int      @default(0)
   title          String
   description    String?
   coverUrl       String?
@@ -156,6 +158,8 @@ model Product {
   checklistItems   ChecklistItem[]
   orderItems       OrderItem[]
   coupons          Coupon[]
+
+  @@index([position])
 }
 
 // Paket per produk, mis. "standar" tingkat 1, "kreator" tingkat 2
