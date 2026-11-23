@@ -3,6 +3,7 @@ import * as argon2 from 'argon2';
 import { Prisma } from '../generated/prisma/client.js';
 import { ANONYMIZED_NAME, anonymizedEmail, PrivacyService } from './privacy.service.js';
 import { testPassword } from '../test-utils/passwords.js';
+import { encryptField } from '../common/field-crypto.js';
 
 const RIGHT = testPassword();
 
@@ -105,8 +106,11 @@ describe('PrivacyService.deleteOwnAccount', () => {
 describe('PrivacyService.exportData', () => {
   it('memuat order yang dibeli sebelum akun dibuat (lewat email)', async () => {
     const s = setup();
-    s.prisma.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@a.com' });
+    s.prisma.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@a.com', phone: encryptField('628123'), sessions: [{ ip: encryptField('1.2.3.4'), userAgent: null }] });
+    s.prisma.order.findMany.mockResolvedValue([{ orderNo: 'INV-1', buyerPhone: encryptField('628123') }]);
     const d = await s.service.exportData('u1');
+    // Salinan data untuk pemiliknya berisi nilai asli, bukan ciphertext
+    expect(d).toMatchObject({ phone: '628123', sessions: [{ ip: '1.2.3.4', userAgent: null }], orders: [{ buyerPhone: '628123' }] });
     expect(s.prisma.order.findMany.mock.calls[0][0].where).toEqual({ OR: [{ userId: 'u1' }, { buyerEmail: 'budi@a.com' }] });
     expect(d).toHaveProperty('exportedAt');
     expect(d).toHaveProperty('orders');

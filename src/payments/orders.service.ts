@@ -10,6 +10,8 @@ import { accessGranted } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DokuClient } from './doku.client.js';
 import type { CheckoutDto } from './payments.dto.js';
+import { encryptField, encryptJson } from '../common/field-crypto.js';
+import { sealedPayload } from './webhook-payload.js';
 
 const DUE_MINUTES = 60;
 
@@ -76,7 +78,7 @@ export class OrdersService {
 
     const order = await this.prisma.order.create({
       data: {
-        orderNo, userId: user?.id, buyerEmail: email, buyerName: dto.buyerName.trim(), buyerPhone: dto.buyerPhone,
+        orderNo, userId: user?.id, buyerEmail: email, buyerName: dto.buyerName.trim(), buyerPhone: encryptField(dto.buyerPhone),
         subtotal, discount, total, couponId: coupon?.id, expiresAt,
         items: { create: { productId: product.id, planId: plan.id, planCode: plan.code, tier: plan.tier, unitPrice: plan.price } },
         payments: { create: { invoiceNo: orderNo, amount: total, expiresAt } },
@@ -98,14 +100,14 @@ export class OrdersService {
         dueMinutes: DUE_MINUTES,
         callbackUrl: `${this.config.get<string>('CHECKOUT_RETURN_URL')?.trim() || frontendUrl(this.config)}?order=${orderNo}`,
         notificationUrl: this.notificationUrl(),
-        customer: { name: order.buyerName, email, phone: order.buyerPhone },
+        customer: { name: order.buyerName, email, phone: dto.buyerPhone },
         lineItems: discount
           ? [{ name: `${product.title} - ${plan.name} (setelah diskon)`, price: total, quantity: 1 }]
           : [{ name: `${product.title} - ${plan.name}`, price: plan.price, quantity: 1 }],
       });
       await this.prisma.payment.update({
         where: { id: payment.id },
-        data: { payUrl: res.url, providerRef: res.tokenId, rawResponse: res.raw },
+        data: { payUrl: res.url, providerRef: res.tokenId, rawResponse: encryptJson(res.raw) },
       });
       return { orderNo, status: 'PENDING' as const, total, payUrl: res.url };
     } catch (e) {
@@ -156,7 +158,7 @@ export class OrdersService {
   async handleNotification(eventKey: string, payload: any, signatureValid: boolean) {
     // Catat semua notifikasi; unique (provider, eventKey) mendeteksi notifikasi ganda
     try {
-      await this.prisma.paymentWebhookEvent.create({ data: { provider: 'DOKU', eventKey, payload, signatureValid } });
+      await this.prisma.paymentWebhookEvent.create({ data: { provider: 'DOKU', eventKey, payload: sealedPayload(payload), signatureValid } });
     } catch (e) {
       if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
       // Sudah pernah tercatat. Bila percobaan sebelumnya gagal di tengah proses (processedAt kosong),
@@ -231,7 +233,7 @@ export class OrdersService {
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { product: true, plan: true } } } });
       await tx.payment.updateMany({
         where: { orderId, status: { not: 'SUCCESS' } },
-        data: { status: 'SUCCESS', paidAt: now, method: info.method, ...(info.raw ? { rawResponse: info.raw as Prisma.InputJsonValue } : {}) },
+        data: { status: 'SUCCESS', paidAt: now, method: info.method, ...(info.raw ? { rawResponse: encryptJson(info.raw) } : {}) },
       });
 
       let user = await tx.user.findUnique({ where: { email: order.buyerEmail } });
@@ -243,7 +245,7 @@ export class OrdersService {
         const passwordHash = await argon2.hash(randomBytes(32).toString('hex'));
         user = await tx.user.upsert({
           where: { email: order.buyerEmail },
-          create: { email: order.buyerEmail, name: order.buyerName, phone: order.buyerPhone, passwordHash },
+          create: { email: order.buyerEmail, name: order.buyerName, phone: encryptField(order.buyerPhone), passwordHash },
           update: {},
         });
         isNewUser = user.passwordHash === passwordHash;

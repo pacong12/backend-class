@@ -15,7 +15,8 @@ Backend kelas online: NestJS + PostgreSQL, pembayaran DOKU Checkout, email Resen
 
 ```bash
 cp .env.example .env
-openssl rand -hex 32   # untuk JWT_ACCESS_SECRET
+openssl rand -hex 32      # untuk JWT_ACCESS_SECRET
+openssl rand -base64 32   # untuk DATA_ENCRYPTION_KEY
 ```
 
 Wajib di produksi (server menolak start bila kurang, dengan pesan yang menyebut variabelnya):
@@ -27,11 +28,12 @@ Wajib di produksi (server menolak start bila kurang, dengan pesan yang menyebut 
 | `FRONTEND_URL` | URL frontend; boleh beberapa, dipisah koma. Yang pertama dipakai untuk tautan di email |
 | `POSTGRES_PASSWORD` | Password database (dipakai docker-compose) |
 | `JWT_ACCESS_SECRET` | Minimal 32 karakter acak |
+| `DATA_ENCRYPTION_KEY` | Kunci enkripsi data pribadi (32 byte). **Simpan cadangannya di password manager** — tanpa kunci ini data terenkripsi tidak bisa dibaca, termasuk dari backup |
 | `DOKU_BASE_URL` | `https://api.doku.com` |
 | `DOKU_CLIENT_ID`, `DOKU_SECRET_KEY` | Kredensial **produksi** |
 | `RESEND_API_KEY`, `MAIL_FROM` | Mis. `Brand Anda <kelas@domain-anda.com>` (domain harus milik Anda & terverifikasi di Resend) |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Dari Cloudflare R2 |
-| `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD` | Akun admin pertama (dipakai sekali oleh seed) |
+| `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD` | Akun admin pertama (dipakai sekali oleh seed; password mengikuti aturan password) |
 
 Bila server di belakang reverse proxy (Nginx/Caddy/Cloudflare), isi `TRUST_PROXY=1` agar rate limit login memakai IP asli pengunjung.
 
@@ -40,6 +42,7 @@ Bila server di belakang reverse proxy (Nginx/Caddy/Cloudflare), isi `TRUST_PROXY
 ```bash
 docker compose up -d --build                       # db → migrate (otomatis) → api
 docker compose run --rm --no-deps migrate npm run seed   # sekali: buat superadmin
+docker compose run --rm --no-deps migrate npm run data:encrypt   # sekali bila database sudah berisi data sebelum enkripsi
 curl https://api.domain-anda/api/health            # {"status":"ok"}
 ```
 
@@ -113,6 +116,16 @@ docker compose exec -T db pg_dump -U kelas -Fc kelas_api > backup-$(date +%F).du
 docker compose exec -T db pg_restore -U kelas -d kelas_api --clean < backup-YYYY-MM-DD.dump
 ```
 
+Backup berisi data pribadi dalam bentuk terenkripsi; simpan `DATA_ENCRYPTION_KEY` **terpisah** dari
+file backup (mis. di password manager), supaya backup yang bocor tidak bisa dibaca.
+
+### Rotasi kunci enkripsi
+
+1. Buat kunci baru (`openssl rand -base64 32`), isi ke `DATA_ENCRYPTION_KEY`; pindahkan kunci lama ke
+   `DATA_ENCRYPTION_KEYS_OLD`. Restart server (data lama tetap terbaca).
+2. `docker compose run --rm --no-deps migrate npm run data:encrypt` — mengenkripsi ulang semua data dengan kunci baru.
+3. Bila `npm run data:encrypt -- --dry` melaporkan 0, hapus kunci lama dari `DATA_ENCRYPTION_KEYS_OLD`.
+
 ## 7. Checklist sebelum go-live
 
 - [ ] `NODE_ENV=production` dan server start tanpa error konfigurasi
@@ -121,5 +134,6 @@ docker compose exec -T db pg_restore -U kelas -d kelas_api --clean < backup-YYYY
 - [ ] Domain Resend terverifikasi; email masuk inbox (bukan spam)
 - [ ] Bucket R2 privat + CORS terpasang; upload & putar video dari frontend berhasil
 - [ ] `SUPERADMIN_PASSWORD` kuat; setelah seed, nilainya boleh dihapus dari `.env`
+- [ ] `DATA_ENCRYPTION_KEY` terisi & cadangannya tersimpan di luar server
 - [ ] Backup database terjadwal
 - [ ] `/api/docs` tidak terbuka di produksi (kecuali sengaja `SWAGGER_ENABLED=true`)
