@@ -425,7 +425,6 @@ model Coupon {
   type      CouponType
   value     Int
   maxUses   Int?
-  usedCount Int        @default(0)
   productId String?
   validFrom DateTime?
   validUntil DateTime?

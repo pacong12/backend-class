@@ -6,7 +6,7 @@ const plan = { id: 'plan-1', code: 'standar', name: 'Standar', tier: 1, price: 1
 const product = { id: 'p1', slug: 'kelas', title: 'Kelas AI', isPublished: true, plans: [plan, { ...plan, id: 'plan-2', code: 'lama', isActive: false }] };
 const dto = { productSlug: 'kelas', planCode: 'standar', buyerEmail: '  Budi@Contoh.COM ', buyerName: ' Budi ', buyerPhone: '081234567890' };
 const coupon = (over: Record<string, unknown> = {}) => ({
-  id: 'c1', code: 'HEMAT', type: 'PERCENT', value: 20, isActive: true, productId: null, validFrom: null, validUntil: null, maxUses: null, usedCount: 0, ...over,
+  id: 'c1', code: 'HEMAT', type: 'PERCENT', value: 20, isActive: true, productId: null, validFrom: null, validUntil: null, maxUses: null, ...over,
 });
 
 function setup(env: Record<string, string> = {}) {
@@ -136,8 +136,7 @@ describe('OrdersService.checkout', () => {
       ['khusus produk lain', coupon({ productId: 'p-lain' })],
       ['belum berlaku', coupon({ validFrom: new Date(Date.now() + 86_400_000) })],
       ['kedaluwarsa', coupon({ validUntil: new Date(Date.now() - 1000) })],
-      ['kuota habis', coupon({ maxUses: 5, usedCount: 5 })],
-      ['kuota habis oleh order yang masih menunggu bayar', coupon({ maxUses: 5, usedCount: 3 }), 2],
+      ['kuota habis (order lunas + menunggu bayar)', coupon({ maxUses: 5 }), 5],
     ])('400 bila kupon %s', async (_, c, pending = 0) => {
       const s = setup();
       s.prisma.coupon.findUnique.mockResolvedValue(c);
@@ -146,12 +145,12 @@ describe('OrdersService.checkout', () => {
       expect(s.prisma.order.create).not.toHaveBeenCalled();
     });
 
-    it('kuota: order PENDING yang belum kedaluwarsa dihitung sebagai pemakaian', async () => {
+    it('kuota: dihitung dari order lunas + menunggu bayar (refund/kedaluwarsa tidak dihitung)', async () => {
       const s = setup();
-      s.prisma.coupon.findUnique.mockResolvedValue(coupon({ maxUses: 5, usedCount: 3 }));
-      s.prisma.order.count.mockResolvedValue(1);
+      s.prisma.coupon.findUnique.mockResolvedValue(coupon({ maxUses: 5 }));
+      s.prisma.order.count.mockResolvedValue(4);
       await expect(s.service.checkout({ ...dto, couponCode: 'HEMAT' })).resolves.toBeDefined();
-      expect(s.prisma.order.count.mock.calls[0][0].where).toMatchObject({ couponId: 'c1', status: 'PENDING', expiresAt: { gt: expect.any(Date) } });
+      expect(s.prisma.order.count.mock.calls[0][0].where).toEqual({ couponId: 'c1', OR: [{ status: 'PAID' }, { status: 'PENDING', expiresAt: { gt: expect.any(Date) } }] });
     });
 
     it('kupon khusus produk ini diterima', async () => {
@@ -324,7 +323,7 @@ describe('OrdersService.fulfill', () => {
     expect(up.create.passwordHash).toMatch(/^\$argon2/);
     expect(s.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { userId: 'new-user' } });
     expect(s.tx.enrollment.upsert.mock.calls[0][0].create).toEqual({ userId: 'new-user', productId: 'p1', planCode: 'standar', tier: 1, orderId: 'o1' });
-    expect(s.tx.coupon.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { usedCount: { increment: 1 } } });
+    expect(s.tx.coupon.update).not.toHaveBeenCalled(); // pemakaian dihitung dari order, tidak disimpan
     expect(s.tx.payment.updateMany.mock.calls[0][0]).toMatchObject({ where: { orderId: 'o1', status: { not: 'SUCCESS' } }, data: { status: 'SUCCESS', method: 'QRIS' } });
     expect(s.auth.createPasswordToken).toHaveBeenCalledWith('new-user', 72);
     const msg = s.mail.send.mock.calls[0][1];
@@ -477,7 +476,7 @@ describe('OrdersService.reconcile & refund', () => {
 describe('OrdersService.publicQuote', () => {
   it('menghitung harga sama persis dengan checkout dan hanya membuka data publik', async () => {
     const s = setup();
-    s.prisma.coupon.findUnique.mockResolvedValue(coupon({ id: 'rahasia', usedCount: 7, maxUses: 100 }));
+    s.prisma.coupon.findUnique.mockResolvedValue(coupon({ id: 'rahasia', maxUses: 100 }));
     const q = await s.service.publicQuote({ productSlug: 'kelas', planCode: 'standar', couponCode: 'hemat' });
     expect(q).toEqual({
       product: { slug: 'kelas', title: 'Kelas AI' },

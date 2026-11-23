@@ -61,8 +61,13 @@ export class AdminCommerceService {
   }
 
   // ───────── Kupon ─────────
-  coupons() {
-    return this.prisma.coupon.findMany({ orderBy: { code: 'asc' }, include: { product: { select: { slug: true, title: true } } } });
+  /** usedCount = jumlah order lunas yang memakai kupon (order yang di-refund tidak dihitung). */
+  async coupons() {
+    const rows = await this.prisma.coupon.findMany({
+      orderBy: { code: 'asc' },
+      include: { product: { select: { slug: true, title: true } }, _count: { select: { orders: { where: { status: 'PAID' } } } } },
+    });
+    return rows.map(({ _count, ...c }) => ({ ...c, usedCount: _count.orders }));
   }
 
   async createCoupon(actor: AuthUser, dto: D.CreateCouponDto) {

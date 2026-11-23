@@ -135,10 +135,12 @@ export class OrdersService {
       throw new BadRequestException('Kupon tidak berlaku.');
     }
     if (c.maxUses !== null) {
-      // usedCount baru bertambah saat lunas; order yang masih menunggu bayar ikut dihitung
-      // supaya kuota tidak terlampaui oleh banyak checkout yang belum dibayar
-      const reserved = await this.prisma.order.count({ where: { couponId: c.id, status: 'PENDING', expiresAt: { gt: now } } });
-      if (c.usedCount + reserved >= c.maxUses) throw new BadRequestException('Kuota kupon sudah habis.');
+      // Pemakaian dihitung dari order, bukan disimpan sebagai angka: order lunas + order yang masih menunggu
+      // bayar (agar kuota tidak terlampaui). Order yang di-refund, kedaluwarsa, atau gagal otomatis tidak dihitung.
+      const used = await this.prisma.order.count({
+        where: { couponId: c.id, OR: [{ status: 'PAID' }, { status: 'PENDING', expiresAt: { gt: now } }] },
+      });
+      if (used >= c.maxUses) throw new BadRequestException('Kuota kupon sudah habis.');
     }
     return c;
   }
@@ -264,7 +266,6 @@ export class OrdersService {
           update: keepHigher ? {} : { planCode: item.planCode, tier: item.tier, status: 'ACTIVE', expiresAt: null, orderId, grantedAt: now },
         });
       }
-      if (order.couponId) await tx.coupon.update({ where: { id: order.couponId }, data: { usedCount: { increment: 1 } } });
       await tx.auditLog.create({ data: { action: 'order.paid', targetType: 'Order', targetId: orderId, meta: { method: info.method ?? null } } });
       return { user, isNewUser, order };
     });
