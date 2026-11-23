@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { isSignable, StorageService } from '../storage/storage.service.js';
 import { AdminWriter } from './admin-writer.service.js';
 import type * as D from './admin.dto.js';
+import { youtubeId } from './youtube.js';
 
 /** Media (video, gambar, file) dan upload langsung ke R2. */
 @Injectable()
@@ -19,8 +20,17 @@ export class AdminMediaService {
   }
 
   /** Daftarkan media yang sudah ada di penyedia lain (mis. id video Bunny/Vimeo). */
-  create(actor: AuthUser, dto: D.CreateMediaDto) {
-    return this.writer.save(actor, 'media.create', 'MediaAsset', () => this.prisma.mediaAsset.create({ data: dto }));
+  async create(actor: AuthUser, dto: D.CreateMediaDto) {
+    const data = dto.provider === 'YOUTUBE' ? { ...dto, ref: this.youtubeRef(dto) } : dto;
+    return this.writer.save(actor, 'media.create', 'MediaAsset', () => this.prisma.mediaAsset.create({ data }));
+  }
+
+  /** YouTube: hanya untuk video; link apa pun disimpan sebagai id video. Durasi diisi admin (tidak bisa dibaca tanpa API key). */
+  private youtubeRef(dto: D.CreateMediaDto) {
+    if (dto.kind !== 'VIDEO') throw new BadRequestException('Provider YOUTUBE hanya untuk media VIDEO.');
+    const id = youtubeId(dto.ref);
+    if (!id) throw new BadRequestException('ref YOUTUBE harus id video (11 karakter) atau link YouTube.');
+    return id;
   }
 
   /**

@@ -43,12 +43,15 @@ enum MediaKind {
   FILE
 }
 
+/// ref per provider: BUNNY = "libraryId/videoId"; YOUTUBE = id video 11 karakter (link dinormalisasi);
+/// R2/S3 = object key di bucket
 enum MediaProvider {
   BUNNY
   VIMEO
   CLOUDFLARE
   S3
   R2
+  YOUTUBE
 }
 
 enum OrderStatus {

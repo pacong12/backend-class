@@ -104,7 +104,7 @@ describe('DTO admin', () => {
 
   describe('CreateMediaDto', () => {
     it('provider harus dari daftar yang didukung', async () => {
-      await rejects(D.CreateMediaDto, { kind: 'VIDEO', provider: 'YOUTUBE', ref: 'x' });
+      await rejects(D.CreateMediaDto, { kind: 'VIDEO', provider: 'DAILYMOTION', ref: 'x' });
       await expect(validate(D.CreateMediaDto, { kind: 'VIDEO', provider: 'BUNNY', ref: 'abc' })).resolves.toBeDefined();
     });
   });

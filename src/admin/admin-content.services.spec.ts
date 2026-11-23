@@ -203,6 +203,15 @@ describe('Admin konten (produk, kurikulum, media, perpustakaan)', () => {
   });
 
   describe('media', () => {
+    it('YOUTUBE: link disimpan sebagai id video; bukan VIDEO atau link asing ditolak', async () => {
+      const { svc, prisma } = setup();
+      prisma.mediaAsset.create.mockImplementation(async ({ data }: any) => ({ id: 'm1', ...data }));
+      await svc.media.create(admin, { kind: 'VIDEO' as any, provider: 'YOUTUBE' as any, ref: 'https://youtu.be/dQw4w9WgXcQ?t=5', durationSec: 212 });
+      expect(prisma.mediaAsset.create.mock.calls[0][0].data).toMatchObject({ provider: 'YOUTUBE', ref: 'dQw4w9WgXcQ', durationSec: 212 });
+      await expect(svc.media.create(admin, { kind: 'FILE' as any, provider: 'YOUTUBE' as any, ref: 'dQw4w9WgXcQ' })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(svc.media.create(admin, { kind: 'VIDEO' as any, provider: 'YOUTUBE' as any, ref: 'https://evil.example/watch?v=dQw4w9WgXcQ' })).rejects.toBeInstanceOf(BadRequestException);
+    });
+
     it('sizeBytes BigInt (file > 2 GB) tetap bisa dijadikan JSON respons', async () => {
       const { svc, prisma } = setup();
       prisma.mediaAsset.findMany.mockResolvedValue([{ id: 'm1', sizeBytes: 5368709120n }, { id: 'm2', sizeBytes: null }]);

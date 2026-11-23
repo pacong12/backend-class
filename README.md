@@ -114,6 +114,14 @@ menyertakan ID ini saat melapor masalah; cari ID yang sama di log server untuk m
 `private, no-store`. Endpoint baru otomatis `no-store`; izinkan caching hanya dengan `@CacheControl(...)`
 untuk data publik yang sama bagi semua orang.
 
+## Media video
+
+`POST /api/admin/media` `{ kind: 'VIDEO', provider, ref, durationSec }`. Format `ref`:
+- `YOUTUBE`: id video atau link YouTube apa pun (watch, youtu.be, shorts, live, embed) — disimpan
+  sebagai id 11 karakter. Isi `durationSec` sendiri (durasi tidak bisa dibaca tanpa API key).
+- `BUNNY`: `libraryId/videoId` (embed: `https://iframe.mediadelivery.net/embed/{libraryId}/{videoId}`).
+- `R2`: lewat `POST /api/admin/media/upload` (URL upload langsung ke bucket).
+
 ## Admin: urutan kelas & refund
 
 - `PUT /api/admin/products/order` `{ ids }` — urutan kelas di katalog (kirim semua id produk).
