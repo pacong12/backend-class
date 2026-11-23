@@ -5,6 +5,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { MailService } from '../mail/mail.service.js';
 import { accountDeleted } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { decryptProps } from '../common/field-crypto.js';
 
 /** Email pengganti setelah anonimisasi: unik per akun dan tidak bisa menerima email (.invalid, RFC 2606). */
 export const anonymizedEmail = (userId: string) => `deleted+${userId}@deleted.invalid`;
@@ -48,7 +49,12 @@ export class PrivacyService {
         payments: { select: { method: true, amount: true, status: true, paidAt: true } },
       },
     });
-    return { exportedAt: new Date(), ...user, orders };
+    return {
+      exportedAt: new Date(),
+      ...decryptProps(user, 'phone'),
+      sessions: user.sessions.map((s) => decryptProps(s, 'ip', 'userAgent')),
+      orders: orders.map((o) => decryptProps(o, 'buyerPhone')),
+    };
   }
 
   /** Hapus akun sendiri; wajib konfirmasi password. */

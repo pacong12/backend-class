@@ -12,6 +12,7 @@ import { accountCreated, passwordReset } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type * as D from './admin-users.dto.js';
 import { AuditService } from './audit.service.js';
+import { decryptProps, encryptField } from '../common/field-crypto.js';
 
 const USER_LIST_SELECT = {
   id: true, email: true, name: true, phone: true, role: true, isActive: true, lastLoginAt: true, createdAt: true,
@@ -42,7 +43,7 @@ export class AdminUsersService {
       this.prisma.user.findMany({ where, select: USER_LIST_SELECT, orderBy: { createdAt: 'desc' }, skip: p.skip, take: p.take }),
       this.prisma.user.count({ where }),
     ]);
-    return paged(items, total, p);
+    return paged(items.map((u) => decryptProps(u, 'phone')), total, p);
   }
 
   async detail(id: string) {
@@ -57,14 +58,14 @@ export class AdminUsersService {
     });
     if (!user) throw new NotFoundException('User tidak ditemukan.');
     const activeSessions = await this.prisma.session.count({ where: { userId: id, revokedAt: null, expiresAt: { gt: new Date() } } });
-    return { ...user, activeSessions };
+    return { ...decryptProps(user, 'phone'), activeSessions };
   }
 
   async create(actor: AuthUser, dto: D.CreateUserDto) {
     const user = await mapPrismaErrors(async () =>
       this.prisma.user.create({
         data: {
-          email: dto.email, name: dto.name.trim(), phone: dto.phone, role: dto.role ?? 'USER',
+          email: dto.email, name: dto.name.trim(), phone: encryptField(dto.phone), role: dto.role ?? 'USER',
           // Password acak yang tidak diketahui siapa pun; user mengatur sendiri lewat tautan
           passwordHash: await this.auth.hashPassword(randomBytes(32).toString('hex')),
         },
@@ -72,7 +73,7 @@ export class AdminUsersService {
       }));
     await this.audit.log(actor.id, 'user.create', 'User', user.id, { role: user.role });
     const { emailSent, link } = await this.issuePasswordLink(user.id, dto.sendSetupEmail ?? true, 'setup');
-    return { ...user, emailSent, setupLink: link };
+    return { ...decryptProps(user, 'phone'), emailSent, setupLink: link };
   }
 
   async update(actor: AuthUser, id: string, dto: D.UpdateUserDto) {
@@ -90,7 +91,7 @@ export class AdminUsersService {
     }
 
     const user = await this.prisma.$transaction(async (tx) => {
-      const u = await tx.user.update({ where: { id }, data: dto, select: USER_LIST_SELECT });
+      const u = await tx.user.update({ where: { id }, data: { ...dto, ...(dto.phone !== undefined ? { phone: encryptField(dto.phone) } : {}) }, select: USER_LIST_SELECT });
       // Akun dinonaktifkan atau role berubah → paksa login ulang di semua perangkat
       if (deactivating || (dto.role !== undefined && dto.role !== target.role)) {
         await tx.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
@@ -98,8 +99,9 @@ export class AdminUsersService {
       }
       return u;
     });
-    await this.audit.log(actor.id, 'user.update', 'User', id, { changes: dto });
-    return user;
+    // Nomor HP tidak ditulis ke audit log (data pribadi); cukup dicatat bahwa nomor diubah
+    await this.audit.log(actor.id, 'user.update', 'User', id, { changes: { ...dto, ...(dto.phone !== undefined ? { phone: '[diubah]' } : {}) } });
+    return decryptProps(user, 'phone');
   }
 
   async sendPasswordReset(actor: AuthUser, id: string) {

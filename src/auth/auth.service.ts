@@ -9,6 +9,7 @@ import { passwordReset } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginThrottleService } from './login-throttle.service.js';
 import { assertNotPersonal } from './password-policy.js';
+import { encryptField } from '../common/field-crypto.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 const DAY = 86_400_000;
@@ -144,8 +145,8 @@ export class AuthService {
       data: {
         userId,
         refreshTokenHash: sha256(refreshToken),
-        ip: meta.ip,
-        userAgent: meta.userAgent?.slice(0, 250),
+        ip: encryptField(meta.ip),
+        userAgent: encryptField(meta.userAgent?.slice(0, 250)),
         expiresAt: new Date(Date.now() + ttlDays * DAY),
       },
     });
