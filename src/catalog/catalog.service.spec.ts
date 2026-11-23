@@ -18,7 +18,7 @@ const productRow = (over: Record<string, unknown> = {}) => ({
 
 function setup() {
   const prisma = { product: { findMany: vi.fn(), findFirst: vi.fn() } };
-  const thumbnails = { url: vi.fn().mockResolvedValue(null) };
+  const thumbnails = { view: vi.fn().mockResolvedValue({ thumbnail: null, thumbnailUrl: null }) };
   return { service: new CatalogService(prisma as any, thumbnails as any), prisma, thumbnails };
 }
 

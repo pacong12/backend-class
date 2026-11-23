@@ -95,7 +95,7 @@ export class ContentService {
             locked: !tierOk || !unlockedByOrder,
             completed: !!p?.completedAt,
             lastPositionSec: p?.lastPositionSec ?? 0,
-            thumbnailUrl: await this.thumbnails.url({ isPreview: l.isPreview, videoAsset, thumbnailAsset }, tierOk),
+            ...(await this.thumbnails.view({ isPreview: l.isPreview, videoAsset, thumbnailAsset }, tierOk)),
           };
         })),
       }))),

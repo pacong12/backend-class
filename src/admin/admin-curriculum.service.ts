@@ -4,6 +4,8 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AdminWriter, assertSameSet, nextPosition, twoPhaseReorder } from './admin-writer.service.js';
 import type * as D from './admin.dto.js';
+import { THUMBNAIL_VIDEO_MAX_BYTES, THUMBNAIL_VIDEO_MAX_SEC } from '../content/lesson-thumbnail.js';
+import { isSignable } from '../storage/storage.service.js';
 
 /** Kurikulum: modul, lesson, isi lesson (blok & lampiran), urutan, dan prasyarat. */
 @Injectable()
@@ -52,14 +54,19 @@ export class AdminCurriculumService {
   }
 
   async createLesson(actor: AuthUser, moduleId: string, dto: D.CreateLessonDto) {
-    await this.assertImage(dto.thumbnailAssetId);
+    await this.assertThumbnail(dto.thumbnailAssetId, dto.videoAssetId);
     if (dto.unlockAfterLessonId) await this.assertUnlockTarget(null, moduleId, dto.unlockAfterLessonId);
     const position = await nextPosition(this.prisma.lesson.aggregate({ where: { moduleId }, _max: { position: true } }));
     return this.writer.save(actor, 'lesson.create', 'Lesson', () => this.prisma.lesson.create({ data: { ...dto, moduleId, position } }));
   }
 
   async updateLesson(actor: AuthUser, id: string, dto: D.UpdateLessonDto) {
-    await this.assertImage(dto.thumbnailAssetId);
+    if (dto.thumbnailAssetId || dto.videoAssetId) {
+      const current = await this.prisma.lesson.findUnique({ where: { id }, select: { videoAssetId: true, thumbnailAssetId: true } });
+      if (!current) throw new NotFoundException('Data tidak ditemukan.');
+      const video = dto.videoAssetId === undefined ? current.videoAssetId : dto.videoAssetId;
+      await this.assertThumbnail(dto.thumbnailAssetId === undefined ? current.thumbnailAssetId : dto.thumbnailAssetId, video);
+    }
     if (dto.unlockAfterLessonId) {
       const lesson = await this.prisma.lesson.findUnique({ where: { id }, select: { moduleId: true } });
       if (!lesson) throw new NotFoundException('Data tidak ditemukan.');
@@ -68,12 +75,21 @@ export class AdminCurriculumService {
     return this.writer.save(actor, 'lesson.update', 'Lesson', () => this.prisma.lesson.update({ where: { id }, data: dto }));
   }
 
-  /** Thumbnail harus media gambar */
-  private async assertImage(assetId?: string | null) {
+  /**
+   * Thumbnail: gambar (termasuk GIF/WebP animasi) atau video teaser pendek. Video teaser harus file tersendiri
+   * (R2/S3 atau URL https, bukan video lesson itu sendiri — supaya video berbayar tidak bocor lewat silabus publik),
+   * maks 60 detik & 30 MB.
+   */
+  private async assertThumbnail(assetId: string | null | undefined, lessonVideoId: string | null | undefined) {
     if (!assetId) return;
-    const a = await this.prisma.mediaAsset.findUnique({ where: { id: assetId }, select: { kind: true } });
+    const a = await this.prisma.mediaAsset.findUnique({ where: { id: assetId }, select: { kind: true, provider: true, ref: true, durationSec: true, sizeBytes: true } });
     if (!a) throw new NotFoundException('Media thumbnail tidak ditemukan.');
-    if (a.kind !== 'IMAGE') throw new BadRequestException('Thumbnail harus media bertipe IMAGE.');
+    if (a.kind === 'IMAGE') return;
+    if (a.kind !== 'VIDEO') throw new BadRequestException('Thumbnail harus gambar atau video pendek.');
+    if (assetId === lessonVideoId) throw new BadRequestException('Thumbnail tidak boleh memakai video lesson itu sendiri; unggah video teaser pendek terpisah.');
+    if (!isSignable(a.provider) && !a.ref.startsWith('https://')) throw new BadRequestException('Video teaser harus file di penyimpanan (R2) atau URL https, bukan embed.');
+    if (a.durationSec != null && a.durationSec > THUMBNAIL_VIDEO_MAX_SEC) throw new BadRequestException(`Video teaser maksimal ${THUMBNAIL_VIDEO_MAX_SEC} detik.`);
+    if (a.sizeBytes != null && a.sizeBytes > BigInt(THUMBNAIL_VIDEO_MAX_BYTES)) throw new BadRequestException('Video teaser maksimal 30 MB.');
   }
 
   removeLesson(actor: AuthUser, id: string) {

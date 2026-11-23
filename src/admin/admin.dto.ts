@@ -42,7 +42,7 @@ export class CreateLessonDto {
   @IsOptional() @IsString() summary?: string;
   @IsOptional() @IsEnum(LessonType) type?: LessonType;
   @IsOptional() @IsUUID() videoAssetId?: string;
-  /** Gambar thumbnail (media IMAGE) di silabus & kurikulum */
+  /** Thumbnail di silabus & kurikulum: media IMAGE (boleh GIF/WebP animasi) atau VIDEO teaser pendek (≤ 60 dtk, ≤ 30 MB) */
   @IsOptional() @IsUUID() thumbnailAssetId?: string;
   @IsOptional() @IsInt() @Min(0) durationSec?: number;
   @IsOptional() @IsInt() @Min(1) minTier?: number;

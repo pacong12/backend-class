@@ -56,7 +56,7 @@ export class CatalogService {
         ...m,
         lessons: await Promise.all(m.lessons.map(async ({ id, isPreview, videoAsset, thumbnailAsset, ...l }) => ({
           ...l, durationSec: lessonDuration({ ...l, videoAsset }), isPreview, previewLessonId: isPreview ? id : null,
-          thumbnailUrl: await this.thumbnails.url({ isPreview, videoAsset, thumbnailAsset }),
+          ...(await this.thumbnails.view({ isPreview, videoAsset, thumbnailAsset })),
         }))),
       }))),
     };
