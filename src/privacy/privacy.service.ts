@@ -78,6 +78,8 @@ export class PrivacyService {
       // Transaksi tetap ada (nominal, nomor, tanggal) tanpa identitas pembeli
       await tx.order.updateMany({ where: { id: { in: orderIds } }, data: { buyerEmail: anonymizedEmail(userId), buyerName: ANONYMIZED_NAME, buyerPhone: null } });
       await tx.payment.updateMany({ where: { orderId: { in: orderIds } }, data: { rawResponse: Prisma.DbNull, payUrl: null } });
+      // Alasan refund ditulis bebas oleh admin dan bisa memuat nama pembeli
+      await tx.refund.updateMany({ where: { orderId: { in: orderIds } }, data: { reason: '[dihapus: permintaan pemilik data]' } });
       if (orderNos.length) {
         await tx.$executeRaw`
           UPDATE "PaymentWebhookEvent"

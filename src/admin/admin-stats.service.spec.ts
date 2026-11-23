@@ -7,10 +7,9 @@ function setup(tz?: string) {
   const prisma = {
     order: {
       groupBy: vi.fn().mockResolvedValue([{ status: 'PAID', _count: { _all: 3 } }, { status: 'EXPIRED', _count: { _all: 1 } }]),
-      aggregate: vi.fn()
-        .mockResolvedValueOnce({ _sum: { total: 400000, discount: 50000 }, _count: { _all: 4 } })
-        .mockResolvedValueOnce({ _sum: { total: 100000 }, _count: { _all: 1 } }),
+      aggregate: vi.fn().mockResolvedValueOnce({ _sum: { total: 400000, discount: 50000 }, _count: { _all: 4 } }),
     },
+    refund: { aggregate: vi.fn().mockResolvedValue({ _sum: { amount: 100000 }, _count: { _all: 1 } }) },
     user: { count: vi.fn().mockResolvedValue(2) },
     enrollment: { findMany: vi.fn().mockResolvedValue([{ userId: 'a' }, { userId: 'b' }]) },
     $queryRaw: vi.fn()
@@ -34,6 +33,14 @@ describe('AdminStatsService', () => {
     expect(r.orders.byStatus).toEqual({ PENDING: 0, PAID: 3, EXPIRED: 1, FAILED: 0, REFUNDED: 0 });
     expect(r.users).toEqual({ newBuyers: 2, activeMembers: 2 });
     expect(r.topProducts).toEqual([{ slug: 'k', title: 'K', orders: 3, revenue: 300000 }]);
+  });
+
+  it('omzet bersih memakai nominal refund sebenarnya (refund sebagian)', async () => {
+    const { service, prisma } = setup();
+    prisma.refund.aggregate.mockResolvedValue({ _sum: { amount: 25000 }, _count: { _all: 1 } });
+    const r = await service.summary({ from: new Date('2026-11-01'), to: new Date('2026-11-20') });
+    expect(r.revenue).toMatchObject({ gross: 400000, refunded: 25000, net: 375000 });
+    expect(prisma.refund.aggregate.mock.calls[0][0].where).toEqual({ order: { paidAt: { gte: expect.any(Date), lt: expect.any(Date) } } });
   });
 
   it('seri harian lengkap per hari WIB, hari kosong bernilai 0', async () => {
@@ -65,6 +72,7 @@ describe('AdminStatsService', () => {
     const { service, prisma } = setup();
     prisma.order.groupBy.mockResolvedValue([]);
     prisma.order.aggregate.mockReset().mockResolvedValue({ _sum: { total: null, discount: null }, _count: { _all: 0 } });
+    prisma.refund.aggregate.mockResolvedValue({ _sum: { amount: null }, _count: { _all: 0 } });
     prisma.$queryRaw.mockReset().mockResolvedValue([]);
     const r = await service.summary({});
     expect(r.revenue).toEqual({ gross: 0, refunded: 0, net: 0, couponDiscount: 0 });

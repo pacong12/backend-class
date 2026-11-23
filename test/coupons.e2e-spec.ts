@@ -29,7 +29,7 @@ describe('Kuota kupon', () => {
     expect((await buy('kuota-2', code)).status).toBe(400); // kuota habis
 
     const orderId = (await t.prisma.order.findUniqueOrThrow({ where: { orderNo: first.body.orderNo } })).id;
-    await t.http().post(`/api/admin/orders/${orderId}/refund`).set('Authorization', `Bearer ${admin}`).expect(200);
+    await t.http().post(`/api/admin/orders/${orderId}/refund`).set('Authorization', `Bearer ${admin}`).send({ reason: 'uji kuota' }).expect(200);
 
     expect((await buy('kuota-3', code)).status).toBe(201); // kuota kembali tersedia
     const list = await t.http().get('/api/admin/coupons').set('Authorization', `Bearer ${admin}`).expect(200);

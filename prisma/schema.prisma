@@ -101,6 +101,7 @@ model User {
   lessonProgress     LessonProgress[]
   checklistProgress  ChecklistProgress[]
   auditLogs          AuditLog[]
+  refundsProcessed   Refund[]
 }
 
 model Session {
@@ -460,6 +461,7 @@ model Order {
   items       OrderItem[]
   payments    Payment[]
   enrollments Enrollment[]
+  refund      Refund?
 
   @@index([userId])
   @@index([buyerEmail])
@@ -509,6 +511,22 @@ model Payment {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
+}
+
+/// Catatan refund: satu per order (refund mengakhiri order). Pengembalian dana dilakukan di dashboard DOKU.
+model Refund {
+  id        String   @id @default(uuid())
+  orderId   String   @unique
+  /// Nominal yang dikembalikan (rupiah); bisa sebagian dari total order
+  amount    Int
+  reason    String
+  actorId   String?
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
 }
 
 model PaymentWebhookEvent {

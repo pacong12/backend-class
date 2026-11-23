@@ -1,4 +1,10 @@
-import { IsEmail, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsEmail, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
+
+export class RefundDto {
+  @IsString() @MinLength(3) @MaxLength(500) reason: string;
+  /** Kosong = refund penuh (total order) */
+  @IsOptional() @IsInt() @Min(0) amount?: number;
+}
 
 export class QuoteDto {
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) productSlug: string;

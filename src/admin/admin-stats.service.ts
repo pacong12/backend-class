@@ -33,7 +33,8 @@ export class AdminStatsService {
     const [byStatus, paid, refunded, newUsers, activeMembers, daily, top] = await Promise.all([
       this.prisma.order.groupBy({ by: ['status'], where: { createdAt: { gte: from, lt: to } }, _count: { _all: true } }),
       this.prisma.order.aggregate({ where: { ...paidInRange, status: { in: ['PAID', 'REFUNDED'] } }, _sum: { total: true, discount: true }, _count: { _all: true } }),
-      this.prisma.order.aggregate({ where: { ...paidInRange, status: 'REFUNDED' }, _sum: { total: true }, _count: { _all: true } }),
+      // Nominal yang benar-benar dikembalikan (refund bisa sebagian), untuk order yang lunas di rentang ini
+      this.prisma.refund.aggregate({ where: { order: paidInRange }, _sum: { amount: true }, _count: { _all: true } }),
       this.prisma.user.count({ where: { role: 'USER', createdAt: { gte: from, lt: to } } }),
       this.prisma.enrollment
         .findMany({ where: { status: 'ACTIVE', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, distinct: ['userId'], select: { userId: true } })
@@ -57,7 +58,7 @@ export class AdminStatsService {
     const created = Object.values(counts).reduce((a, b) => a + b, 0);
 
     const gross = paid._sum.total ?? 0;
-    const refundedTotal = refunded._sum.total ?? 0;
+    const refundedTotal = refunded._sum.amount ?? 0;
     const paidCount = paid._count._all;
     const netCount = paidCount - refunded._count._all;
 
