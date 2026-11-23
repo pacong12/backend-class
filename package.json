@@ -24,6 +24,7 @@
     "postinstall": "prisma generate",
     "migrate:deploy": "prisma migrate deploy",
     "seed:demo": "node --import tsx prisma/seed-demo.ts",
+    "seed:dummy": "node --import tsx prisma/seed-dummy.ts",
     "data:encrypt": "node --import tsx prisma/encrypt-data.ts"
   },
   "dependencies": {

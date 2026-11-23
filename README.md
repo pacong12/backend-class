@@ -47,6 +47,19 @@ secret uji. Data uji bertanda acak per run dan dihapus di akhir.
 | `src/mail` | Resend + template email |
 | `src/config` | Validasi `.env` saat start |
 
+## Data dummy (untuk frontend)
+
+`npm run seed:dummy` mengisi **setiap tabel** dengan contoh yang mencakup variasinya: order semua status (termasuk
+ganti metode dan refund sebagian), kupon persen/tetap/kedaluwarsa/nonaktif/100%, kelas terbit & draf, modul khusus
+Pro, lesson preview/prasyarat/teks/draf, semua jenis blok, perpustakaan, progres belajar, sesi aktif/dicabut/
+dirotasi/kedaluwarsa, token email, notifikasi DOKU, audit log, dan akun terkunci.
+
+- Akun (semua `@dummy.local`, password = `DUMMY_PASSWORD` di `.env`, atau acak dan dicetak):
+  `admin` (SUPERADMIN), `budi` (Pro + Fotografi, progres), `siti` (Dasar dengan kupon), `andi` (belum verifikasi),
+  `rina` (nonaktif & terkunci), `dewi` (akses kedaluwarsa), `eko` (refund, akses dicabut).
+- Dua link halaman bayar (tamu & setelah ganti metode) dicetak di akhir.
+- Aman dijalankan ulang: hanya data berpenanda dummy yang dihapus & dibuat ulang. Menolak berjalan di produksi.
+
 ## Akun member
 
 | Endpoint | Fungsi |
