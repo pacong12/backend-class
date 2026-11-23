@@ -1,5 +1,6 @@
 import { BadGatewayException, GatewayTimeoutException } from '@nestjs/common';
 import { DokuClient } from './doku.client.js';
+import { UnprocessableEntityException } from '@nestjs/common';
 import { DOKU_PAYMENT_METHODS } from './doku-methods.js';
 
 // Vektor uji dihitung dengan implementasi Python terpisah (hmac + hashlib), bukan dengan kode ini sendiri.
@@ -128,6 +129,15 @@ describe('DokuClient – request ke DOKU', () => {
     customer: { name: 'Budi 2', email: 'b@a.com', phone: '081234567890' },
     lineItems: [{ name: 'Kelas', price: 150000, quantity: 1 }],
   };
+
+  it('satu metode dipilih → hanya metode itu dikirim; channel belum aktif → 422 (bukan gangguan DOKU)', async () => {
+    fetchMock.mockResolvedValue(ok({ response: { payment: { url: 'https://pay.test/x', token_id: 'tok' } } }));
+    await client().createCheckout({ ...input, methods: ['VIRTUAL_ACCOUNT_BRI'] });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).payment.payment_method_types).toEqual(['VIRTUAL_ACCOUNT_BRI']);
+
+    fetchMock.mockResolvedValue({ ok: false, status: 400, text: async () => '{"message":["PAYMENT CHANNEL IS INACTIVE"]}' });
+    await expect(client().createCheckout({ ...input, methods: ['QRIS'] })).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
 
   it('metode bayar: semua kecuali PayLater, termasuk QRIS', () => {
     expect(DOKU_PAYMENT_METHODS).toContain('QRIS');

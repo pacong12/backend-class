@@ -459,6 +459,8 @@ model Order {
   couponId   String?
   paidAt     DateTime?
   expiresAt  DateTime?
+  /// Hash SHA-256 token halaman bayar (diberikan ke pembeli saat checkout; membuka instruksi bayar tanpa login)
+  viewTokenHash String?  @unique
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
 
@@ -501,9 +503,11 @@ model OrderItem {
 model Payment {
   id          String        @id @default(uuid())
   orderId     String
-  // DOKU: invoice_number yang dikirim ke Checkout; token_id/response disimpan untuk rekonsiliasi
+  // DOKU: invoice_number yang dikirim ke Checkout; token_id/response disimpan untuk rekonsiliasi.
+  // Satu order bisa punya beberapa Payment bila pembeli mengganti metode bayar.
   invoiceNo   String        @unique
   providerRef String?
+  /// Metode yang dipilih pembeli; diganti metode sebenarnya (channel.id DOKU) saat lunas
   method      String?
   amount      Int
   status      PaymentStatus @default(PENDING)

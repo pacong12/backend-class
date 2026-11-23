@@ -1,4 +1,4 @@
-import { BadGatewayException, GatewayTimeoutException, Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, GatewayTimeoutException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { describeError } from '../common/errors.js';
@@ -21,6 +21,8 @@ export interface DokuCheckoutInput {
   callbackUrl: string;
   customer: { name: string; email: string; phone?: string | null };
   lineItems: { name: string; price: number; quantity: number }[];
+  /** Kosong = semua metode (DOKU_PAYMENT_METHODS) */
+  methods?: string[];
 }
 
 /**
@@ -104,6 +106,10 @@ export class DokuClient {
     });
     const text = await res.text();
     if (!res.ok) {
+      // Metode yang dipilih belum aktif untuk merchant (mis. QRIS tanpa kredensial): kesalahan pilihan, bukan gangguan DOKU
+      if (res.status === 400 && text.includes('PAYMENT CHANNEL IS INACTIVE')) {
+        throw new UnprocessableEntityException('Metode bayar ini sedang tidak tersedia. Silakan pilih metode lain.');
+      }
       this.log.error(`DOKU ${method} ${target} → ${res.status}: ${text.slice(0, 500)}`);
       throw new BadGatewayException('DOKU menolak permintaan pembayaran.');
     }
@@ -121,7 +127,8 @@ export class DokuClient {
         language: 'ID',
         line_items: i.lineItems.map((l) => ({ ...l, name: DokuClient.itemName(l.name) })),
       },
-      payment: { payment_due_date: i.dueMinutes, payment_method_types: [...DOKU_PAYMENT_METHODS] },
+      // Satu metode (dipilih pembeli di situs kita) → DOKU langsung membuka instruksi metode itu
+      payment: { payment_due_date: i.dueMinutes, payment_method_types: i.methods?.length ? i.methods : [...DOKU_PAYMENT_METHODS] },
       customer: {
         // Id pelanggan stabil (bukan data pribadi) untuk metode yang menyimpan kartu/akun pembeli (direct debit, kartu kredit)
         id: DokuClient.customerId(i.customer.email),

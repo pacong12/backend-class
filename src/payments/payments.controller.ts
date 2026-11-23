@@ -1,11 +1,13 @@
-import { Body, Controller, Get, HttpCode, Logger, Param, ParseUUIDPipe, Post, Req, UnauthorizedException, type RawBodyRequest } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Logger, Param, ParseUUIDPipe, Post, Query, Req, UnauthorizedException, type RawBodyRequest } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { CurrentUser, Public, Roles, type AuthUser } from '../common/decorators.js';
 import { DokuClient } from './doku.client.js';
 import { OrdersService } from './orders.service.js';
-import { CheckoutDto, QuoteDto, RefundDto } from './payments.dto.js';
+import { CacheControl, PUBLIC_SHORT } from '../common/cache-control.js';
+import { PaymentPageService } from './payment-page.service.js';
+import { ChangePaymentMethodDto, CheckoutDto, QuoteDto, RefundDto, ViewTokenQuery } from './payments.dto.js';
 
 export const DOKU_NOTIFY_PATH = '/api/payments/doku/notify';
 
@@ -17,6 +19,7 @@ export class PaymentsController {
 
   constructor(
     private readonly orders: OrdersService,
+    private readonly paymentPage: PaymentPageService,
     private readonly doku: DokuClient,
   ) {}
 
@@ -35,6 +38,31 @@ export class PaymentsController {
   @Post('checkout')
   checkout(@Body() dto: CheckoutDto) {
     return this.orders.checkout(dto);
+  }
+
+  /** Metode bayar untuk pilihan di halaman checkout (code dikirim sebagai `paymentMethod` saat checkout) */
+  @Public()
+  @CacheControl(PUBLIC_SHORT)
+  @Get('payment-methods')
+  paymentMethods() {
+    return this.paymentPage.methods();
+  }
+
+  /** Halaman bayar: status & instruksi bayar terkini. Butuh viewToken dari respons checkout. */
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get('orders/:orderNo/payment')
+  payment(@Param('orderNo') orderNo: string, @Query() q: ViewTokenQuery) {
+    return this.paymentPage.view(orderNo, q.token);
+  }
+
+  /** Ganti metode bayar untuk order yang belum dibayar (membuat halaman bayar DOKU baru untuk metode itu) */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('orders/:orderNo/payment')
+  changePaymentMethod(@Param('orderNo') orderNo: string, @Body() dto: ChangePaymentMethodDto) {
+    return this.paymentPage.changeMethod(orderNo, dto.token, dto.paymentMethod);
   }
 
   /** Status order untuk halaman terima kasih setelah kembali dari DOKU */

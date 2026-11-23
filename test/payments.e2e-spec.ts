@@ -26,7 +26,7 @@ describe('Checkout & notifikasi DOKU', () => {
   it('checkout: harga dari server, link bayar DOKU, order PENDING', async () => {
     const res = await checkout('budi').expect(201);
     expect(res.body).toMatchObject({ status: 'PENDING', total: 100_000, payUrl: `https://doku.test/pay/${res.body.orderNo}` });
-    expect(t.dokuCheckouts.at(-1)).toEqual({ invoiceNumber: res.body.orderNo, amount: 100_000 });
+    expect(t.dokuCheckouts.at(-1)).toMatchObject({ invoiceNumber: res.body.orderNo, amount: 100_000 });
     await checkout('budi', 'dasar', { total: 1 }).expect(400); // harga dari klien ditolak
   });
 
