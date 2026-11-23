@@ -7,7 +7,7 @@ import { DokuClient } from './doku.client.js';
 import { OrdersService } from './orders.service.js';
 import { CacheControl, PUBLIC_SHORT } from '../common/cache-control.js';
 import { PaymentPageService } from './payment-page.service.js';
-import { ChangePaymentMethodDto, CheckoutDto, QuoteDto, RefundDto, ViewTokenQuery } from './payments.dto.js';
+import { ChangePaymentMethodDto, CheckoutDto, PaymentMethodDto, QuoteDto, RefundDto, ViewTokenQuery } from './payments.dto.js';
 
 export const DOKU_NOTIFY_PATH = '/api/payments/doku/notify';
 
@@ -63,6 +63,20 @@ export class PaymentsController {
   @Post('orders/:orderNo/payment')
   changePaymentMethod(@Param('orderNo') orderNo: string, @Body() dto: ChangePaymentMethodDto) {
     return this.paymentPage.changeMethod(orderNo, dto.token, dto.paymentMethod);
+  }
+
+  /** Halaman bayar untuk pembeli yang login ("Lanjut bayar" di riwayat pembelian): tanpa token */
+  @Get('auth/me/orders/:orderNo/payment')
+  myPayment(@CurrentUser() u: AuthUser, @Param('orderNo') orderNo: string) {
+    return this.paymentPage.viewForUser(orderNo, u);
+  }
+
+  /** Ganti metode bayar untuk order milik pembeli yang login */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('auth/me/orders/:orderNo/payment')
+  changeMyPaymentMethod(@CurrentUser() u: AuthUser, @Param('orderNo') orderNo: string, @Body() dto: PaymentMethodDto) {
+    return this.paymentPage.changeMethodForUser(orderNo, u, dto.paymentMethod);
   }
 
   /** Status order untuk halaman terima kasih setelah kembali dari DOKU */

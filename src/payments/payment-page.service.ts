@@ -5,8 +5,15 @@ import { decryptField } from '../common/field-crypto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lineItemsFor, OrdersService, paymentInstruction } from './orders.service.js';
 import { enabledPaymentMethods } from './payment-methods.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { ownedOrdersWhere, type AuthUser } from '../common/decorators.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+const ORDER_INCLUDE = {
+  payments: { orderBy: { createdAt: 'asc' as const } },
+  items: { include: { product: { select: { title: true } }, plan: { select: { name: true, price: true } } } },
+} satisfies Prisma.OrderInclude;
+type LoadedOrder = Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 /** Ganti metode hanya bila masih ada waktu yang wajar untuk membayar */
 const MIN_REMAINING_MS = 2 * 60_000;
 
@@ -27,17 +34,29 @@ export class PaymentPageService {
   }
 
   async view(orderNo: string, token: string) {
-    const order = await this.load(orderNo, token);
-    return this.page(order);
+    return this.page(await this.loadByToken(orderNo, token));
+  }
+
+  /** Halaman bayar untuk pembeli yang login (mis. "Lanjut bayar" di riwayat pembelian): tanpa token. */
+  async viewForUser(orderNo: string, user: AuthUser) {
+    return this.page(await this.loadForUser(orderNo, user));
+  }
+
+  changeMethod(orderNo: string, token: string, paymentMethod: string) {
+    return this.change(() => this.loadByToken(orderNo, token), paymentMethod);
+  }
+
+  changeMethodForUser(orderNo: string, user: AuthUser, paymentMethod: string) {
+    return this.change(() => this.loadForUser(orderNo, user), paymentMethod);
   }
 
   /**
    * Ganti metode untuk order yang belum dibayar: membuat percobaan bayar baru (invoice baru) dengan sisa waktu
    * order. Percobaan lama tetap sah sampai kedaluwarsa; bila ternyata dibayar, order tetap dipenuhi sekali.
    */
-  async changeMethod(orderNo: string, token: string, paymentMethod: string) {
+  private async change(load: () => Promise<LoadedOrder>, paymentMethod: string) {
     const method = this.orders.assertMethod(paymentMethod)!;
-    const order = await this.load(orderNo, token);
+    const order = await load();
     const remaining = (order.expiresAt?.getTime() ?? 0) - Date.now();
     if (order.status !== 'PENDING' || remaining < MIN_REMAINING_MS) {
       throw new ConflictException('Order ini sudah tidak bisa dibayar. Silakan buat pesanan baru.');
@@ -64,16 +83,24 @@ export class PaymentPageService {
       await this.prisma.payment.update({ where: { id: payment.id }, data: { status: 'FAILED' } });
       throw e;
     }
-    return this.page(await this.load(orderNo, token));
+    return this.page(await load());
   }
 
-  private async load(orderNo: string, token: string) {
-    const order = await this.prisma.order.findUnique({
-      where: { orderNo },
-      include: { payments: { orderBy: { createdAt: 'asc' } }, items: { include: { product: { select: { title: true } }, plan: { select: { name: true, price: true } } } } },
-    });
+  private find(where: Prisma.OrderWhereInput) {
+    return this.prisma.order.findFirst({ where, include: ORDER_INCLUDE });
+  }
+
+  private async loadByToken(orderNo: string, token: string) {
+    const order = await this.find({ orderNo });
     // Respons sama untuk order tak dikenal dan token salah: nomor order saja tidak membuka apa pun
     if (!order?.viewTokenHash || !safeEqual(order.viewTokenHash, sha256(token))) throw new NotFoundException('Pesanan tidak ditemukan.');
+    return order;
+  }
+
+  /** Order milik akun, atau order tamu dengan email akun yang sudah terverifikasi; selain itu 404. */
+  private async loadForUser(orderNo: string, user: AuthUser) {
+    const order = await this.find({ orderNo, ...ownedOrdersWhere(user) });
+    if (!order) throw new NotFoundException('Pesanan tidak ditemukan.');
     return order;
   }
 

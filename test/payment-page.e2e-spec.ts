@@ -1,4 +1,4 @@
-import { cleanup, createCourse, createTestApp, dokuNotify, email, slug, type TestApp } from './support/app.js';
+import { cleanup, createCourse, createTestApp, createUser, dokuNotify, email, login, slug, type TestApp } from './support/app.js';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -78,5 +78,43 @@ describe('Pilih metode bayar di situs', () => {
     expect(order.status).toBe('PAID');
     expect(order.payments.map((p) => p.status)).toEqual(['EXPIRED', 'SUCCESS']);
     expect(await t.prisma.enrollment.count({ where: { user: { email: email('bayar-kedua') }, status: 'ACTIVE' } })).toBe(1);
+  });
+});
+
+describe('Halaman bayar untuk pembeli yang login', () => {
+  const auth = async (name: string, verified: boolean) => {
+    const u = await createUser(t, name);
+    if (verified) await t.prisma.user.update({ where: { id: u.id }, data: { emailVerifiedAt: new Date() } });
+    return { Authorization: `Bearer ${(await login(t, email(name))).token}` };
+  };
+
+  it('order tamu dengan email akun yang terverifikasi: bisa dibuka & ganti metode tanpa token', async () => {
+    const { body } = await checkout('login-terverifikasi', 'VIRTUAL_ACCOUNT_BCA').expect(201);
+    const h = await auth('login-terverifikasi', true);
+    const page = await t.http().get(`/api/auth/me/orders/${body.orderNo}/payment`).set(h).expect(200);
+    expect(page.body).toMatchObject({ orderNo: body.orderNo, status: 'PENDING', payment: { method: 'VIRTUAL_ACCOUNT_BCA' } });
+    const changed = await t.http().post(`/api/auth/me/orders/${body.orderNo}/payment`).set(h).send({ paymentMethod: 'VIRTUAL_ACCOUNT_BNI' }).expect(200);
+    expect(changed.body.payment).toMatchObject({ method: 'VIRTUAL_ACCOUNT_BNI' });
+    // Riwayat pembelian ikut memuat order ini
+    const mine = (await t.http().get('/api/auth/me/orders').set(h).expect(200)).body;
+    expect(mine.map((o: { orderNo: string }) => o.orderNo)).toContain(body.orderNo);
+  });
+
+  it('pendaftar email orang lain (belum terverifikasi) tidak melihat atau mengubah order pemilik email', async () => {
+    const { body } = await checkout('korban-email', 'VIRTUAL_ACCOUNT_BCA').expect(201);
+    const h = await auth('korban-email', false);
+    await t.http().get(`/api/auth/me/orders/${body.orderNo}/payment`).set(h).expect(404);
+    await t.http().post(`/api/auth/me/orders/${body.orderNo}/payment`).set(h).send({ paymentMethod: 'EMONEY_OVO' }).expect(404);
+    const mine = (await t.http().get('/api/auth/me/orders').set(h).expect(200)).body;
+    expect(mine.map((o: { orderNo: string }) => o.orderNo)).not.toContain(body.orderNo);
+    const data = (await t.http().get('/api/auth/me/data').set(h).expect(200)).body;
+    expect(data.orders.map((o: { orderNo: string }) => o.orderNo)).not.toContain(body.orderNo);
+  });
+
+  it('order milik orang lain → 404; tanpa login → 401', async () => {
+    const { body } = await checkout('pemilik-lain', 'VIRTUAL_ACCOUNT_BCA').expect(201);
+    const h = await auth('bukan-pemilik', true);
+    await t.http().get(`/api/auth/me/orders/${body.orderNo}/payment`).set(h).expect(404);
+    await t.http().get(`/api/auth/me/orders/${body.orderNo}/payment`).expect(401);
   });
 });

@@ -104,9 +104,16 @@ describe('PrivacyService.deleteOwnAccount', () => {
 });
 
 describe('PrivacyService.exportData', () => {
+  it('email belum terverifikasi: order tamu dengan email yang sama tidak ikut diekspor (memuat nama & HP orang lain)', async () => {
+    const s = setup();
+    s.prisma.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@a.com', emailVerifiedAt: null, sessions: [] });
+    await s.service.exportData('u1');
+    expect(s.prisma.order.findMany.mock.calls[0][0].where).toEqual({ OR: [{ userId: 'u1' }] });
+  });
+
   it('memuat order yang dibeli sebelum akun dibuat (lewat email)', async () => {
     const s = setup();
-    s.prisma.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@a.com', phone: encryptField('628123'), sessions: [{ ip: encryptField('1.2.3.4'), userAgent: null }] });
+    s.prisma.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@a.com', emailVerifiedAt: new Date(), phone: encryptField('628123'), sessions: [{ ip: encryptField('1.2.3.4'), userAgent: null }] });
     s.prisma.order.findMany.mockResolvedValue([{ orderNo: 'INV-1', buyerPhone: encryptField('628123') }]);
     const d = await s.service.exportData('u1');
     // Salinan data untuk pemiliknya berisi nilai asli, bukan ciphertext

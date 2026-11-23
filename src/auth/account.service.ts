@@ -3,6 +3,7 @@ import type { AuthUser } from '../common/decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { UpdateProfileDto } from './auth.dto.js';
 import { decryptProps, encryptField } from '../common/field-crypto.js';
+import { ownedOrdersWhere } from '../common/decorators.js';
 
 /** Akun milik user yang sedang login: profil dan riwayat pembelian. */
 @Injectable()
@@ -42,7 +43,7 @@ export class AccountService {
    */
   async orders(user: AuthUser) {
     const orders = await this.prisma.order.findMany({
-      where: { OR: [{ userId: user.id }, { buyerEmail: user.email }] },
+      where: ownedOrdersWhere(user),
       orderBy: { createdAt: 'desc' },
       take: 100,
       select: {
