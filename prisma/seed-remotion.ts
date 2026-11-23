@@ -1,7 +1,7 @@
 /**
  * Satu kelas utuh: "Remotion dari Nol" — membuat video dengan kode (React), mulai dari instalasi sampai render.
  *   npm run seed:remotion
- * Berisi modul, lesson teks dengan potongan kode, prompt, kamus istilah, checklist, dan kupon. Aman dijalankan
+ * Berisi modul, lesson (video YouTube dummy + teks & potongan kode), prompt, kamus istilah, checklist, dan kupon. Aman dijalankan
  * ulang (kelas lama dihapus lalu dibuat ulang); menolak bila kelas sudah punya order. Menolak berjalan di produksi.
  */
 import 'dotenv/config';
@@ -19,6 +19,11 @@ const old = await prisma.product.findUnique({ where: { slug: SLUG }, include: { 
 if (old?._count.orderItems) throw new Error(`Kelas "${SLUG}" sudah punya order; hapus order-nya dulu bila ingin membuat ulang.`);
 if (old) await prisma.product.delete({ where: { id: old.id } }); // modul, lesson, prompt, kamus, checklist ikut terhapus
 await prisma.coupon.deleteMany({ where: { code: 'REMOTION20' } });
+await prisma.mediaAsset.deleteMany({ where: { provider: 'YOUTUBE', filename: 'demo-remotion' } });
+
+// Video tutorial sementara: satu video YouTube dummy untuk setiap lesson (ganti dengan video asli nanti).
+// durationSec kosong → durasi lesson memakai perkiraan waktu belajar di bawah.
+const dummyVideo = await prisma.mediaAsset.create({ data: { kind: 'VIDEO', provider: 'YOUTUBE', ref: process.env.DUMMY_YOUTUBE_ID || '-xP4O_edpDA', filename: 'demo-remotion' } });
 
 // ── Kelas & paket ──
 const maxPos = (await prisma.product.aggregate({ _max: { position: true } }))._max.position ?? 0;
@@ -694,7 +699,7 @@ for (const [mi, m] of MODULES.entries()) {
     });
     const lesson = await prisma.lesson.create({
       data: {
-        moduleId: mod.id, slug: l.slug, title: l.title, summary: l.summary, position: li + 1, type: 'TEXT',
+        moduleId: mod.id, slug: l.slug, title: l.title, summary: l.summary, position: li + 1, type: 'VIDEO', videoAssetId: dummyVideo.id,
         durationSec: l.minutes * 60, minTier: l.minTier ?? 1, isPreview: !!l.preview, isPublished: true,
         // Proyek akhir dikerjakan berurutan
         unlockAfterLessonId: m.minTier === 2 && li > 0 ? previousLessonId : undefined,

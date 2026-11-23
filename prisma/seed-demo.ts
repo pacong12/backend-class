@@ -29,9 +29,12 @@ await prisma.user.deleteMany({ where: { email: { in: MEMBERS.map((m) => m.email)
 await prisma.coupon.deleteMany({ where: { code: 'DEMO10' } });
 await prisma.mediaAsset.deleteMany({ where: { ref: { startsWith: 'demo/' } } });
 await prisma.mediaAsset.deleteMany({ where: { provider: 'YOUTUBE', filename: 'demo-gaya' } });
+await prisma.mediaAsset.deleteMany({ where: { provider: 'YOUTUBE', filename: { startsWith: 'demo-video-' } } });
 
 // ── Media (referensi contoh; video Bunny = id embed, file = R2) ──
-const video = (ref: string, durationSec: number) => prisma.mediaAsset.create({ data: { kind: 'VIDEO', provider: 'BUNNY', ref: `demo/${ref}`, durationSec } });
+// Video tutorial sementara: YouTube dummy (bisa diputar & punya thumbnail); ganti dengan video asli nanti
+const video = (name: string, durationSec: number) =>
+  prisma.mediaAsset.create({ data: { kind: 'VIDEO', provider: 'YOUTUBE', ref: process.env.DUMMY_YOUTUBE_ID || '-xP4O_edpDA', filename: `demo-video-${name}`, durationSec } });
 const [vIntro, vDasar1, vDasar2, vPro1] = await Promise.all([video('intro', 180), video('dasar-1', 540), video('dasar-2', 720), video('pro-1', 900)]);
 const presetFile = await prisma.mediaAsset.create({
   data: { kind: 'FILE', provider: 'R2', ref: 'demo/file/preset-warna.zip', filename: 'Preset Warna Demo.zip', mimeType: 'application/zip', sizeBytes: 2_400_000 },

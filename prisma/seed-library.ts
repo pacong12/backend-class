@@ -6,6 +6,7 @@
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
+import { seedLessonThumbnail } from './seed-thumbnail.js';
 import { loadStyleRecipes } from './style-recipes.js';
 
 export async function seedLibrary(prisma: PrismaClient, productId: string) {
@@ -50,7 +51,8 @@ export async function seedLibrary(prisma: PrismaClient, productId: string) {
     ],
   });
   await prisma.product.update({ where: { id: productId }, data: { brandProfileEnabled: true } });
-  return { styles: recipes.length || 2 };
+  const thumbnail = await seedLessonThumbnail(prisma, productId, 'menyiapkan-proyek');
+  return { styles: recipes.length || 2, thumbnail };
 }
 
 // Dijalankan langsung (npm run seed:library)
@@ -61,5 +63,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!product) throw new Error('Kelas "kelas-demo" belum ada; jalankan npm run seed:demo dulu.');
   const r = await seedLibrary(prisma, product.id);
   console.log(`Perpustakaan kelas-demo diperbarui: ${r.styles} gaya, kamus istilah, form brand aktif.`);
+  console.log(r.thumbnail);
   await prisma.$disconnect();
 }
