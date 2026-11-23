@@ -26,6 +26,7 @@
     "seed:demo": "node --import tsx prisma/seed-demo.ts",
     "seed:dummy": "node --import tsx prisma/seed-dummy.ts",
     "seed:library": "node --import tsx prisma/seed-library.ts",
+    "seed:remotion": "node --import tsx prisma/seed-remotion.ts",
     "data:encrypt": "node --import tsx prisma/encrypt-data.ts"
   },
   "dependencies": {
