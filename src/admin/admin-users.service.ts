@@ -94,6 +94,7 @@ export class AdminUsersService {
       // Akun dinonaktifkan atau role berubah → paksa login ulang di semua perangkat
       if (deactivating || (dto.role !== undefined && dto.role !== target.role)) {
         await tx.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+        await tx.user.update({ where: { id }, data: { credentialsChangedAt: new Date() } });
       }
       return u;
     });
@@ -109,8 +110,13 @@ export class AdminUsersService {
     return { emailSent, link };
   }
 
+  /** Paksa keluar di semua perangkat: sesi dicabut dan access token yang masih berlaku ikut ditolak. */
   async revokeSessions(actor: AuthUser, id: string) {
-    const r = await this.prisma.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+    const now = new Date();
+    const [r] = await this.prisma.$transaction([
+      this.prisma.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: now } }),
+      this.prisma.user.update({ where: { id }, data: { credentialsChangedAt: now } }),
+    ]);
     await this.audit.log(actor.id, 'user.revokeSessions', 'User', id, { count: r.count });
     return { revoked: r.count };
   }

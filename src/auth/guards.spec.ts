@@ -39,6 +39,19 @@ describe('JwtAuthGuard', () => {
     await expect(guard.canActivate(httpContext({ headers: { authorization: 'Bearer x' } }))).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it('token yang terbit sebelum password diganti / sesi dicabut paksa ditolak, walau di detik yang sama', async () => {
+    const { guard, jwt, prisma } = setup();
+    const changed = new Date('2026-11-22T10:00:00.500Z');
+    prisma.user.findUnique.mockResolvedValue({ id: 'u1', email: 'a@a.com', role: 'USER', isActive: true, credentialsChangedAt: changed });
+    const ctx = () => httpContext({ headers: { authorization: 'Bearer x' } });
+    jwt.verifyAsync.mockResolvedValueOnce({ sub: 'u1', iatMs: changed.getTime() - 200 }); // 200 ms sebelum, detik yang sama
+    await expect(guard.canActivate(ctx())).rejects.toBeInstanceOf(UnauthorizedException);
+    jwt.verifyAsync.mockResolvedValueOnce({ sub: 'u1', iatMs: changed.getTime() + 1 }); // login ulang setelahnya
+    await expect(guard.canActivate(ctx())).resolves.toBe(true);
+    jwt.verifyAsync.mockResolvedValueOnce({ sub: 'u1', iat: Math.floor(changed.getTime() / 1000) - 60 }); // token lama tanpa iatMs
+    await expect(guard.canActivate(ctx())).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
   it('memakai role dari database, bukan dari token', async () => {
     const { guard, jwt, prisma } = setup();
     jwt.verifyAsync.mockResolvedValue({ sub: 'u1', role: 'SUPERADMIN' });

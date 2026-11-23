@@ -72,7 +72,7 @@ export class AuthService {
       throw new BadRequestException('Password lama salah.');
     }
     await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await this.hashPassword(next) } }),
+      this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await this.hashPassword(next), credentialsChangedAt: new Date() } }),
       this.prisma.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }),
     ]);
   }
@@ -117,7 +117,9 @@ export class AuthService {
       const claimed = await tx.passwordResetToken.updateMany({ where: { id: rec.id, usedAt: null }, data: { usedAt: new Date() } });
       if (claimed.count === 0) throw new BadRequestException('Tautan tidak valid atau sudah kedaluwarsa.');
       await tx.session.updateMany({ where: { userId: rec.userId, revokedAt: null }, data: { revokedAt: new Date() } });
-      return tx.user.update({ where: { id: rec.userId }, data: { passwordHash }, select: { email: true } });
+      // Tautan dikirim ke email akun → membukanya membuktikan email itu milik pemiliknya
+      await tx.user.updateMany({ where: { id: rec.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } });
+      return tx.user.update({ where: { id: rec.userId }, data: { passwordHash, credentialsChangedAt: new Date() }, select: { email: true } });
     });
     // Pemilik email terbukti lewat tautan → kunci login (bila ada) dibuka
     await this.loginThrottle.clear(user.email);
@@ -141,7 +143,8 @@ export class AuthService {
         expiresAt: new Date(Date.now() + ttlDays * DAY),
       },
     });
-    const accessToken = await this.jwt.signAsync({ sub: userId, role });
+    // iatMs: waktu terbit dalam milidetik (iat standar hanya detik) untuk membandingkan dengan credentialsChangedAt
+    const accessToken = await this.jwt.signAsync({ sub: userId, role, iatMs: Date.now() });
     const { exp } = this.jwt.decode<{ exp: number }>(accessToken);
     // expiresIn (detik): frontend bisa me-refresh sebelum access token habis
     return { accessToken, refreshToken, expiresIn: exp - Math.floor(Date.now() / 1000), refreshTtlDays: ttlDays };

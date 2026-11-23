@@ -3,10 +3,11 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, type AuthUser } from '../common/decorators.js';
 import type { Request, Response } from 'express';
-import { ChangePasswordDto, DeleteAccountDto, ForgotPasswordDto, LoginDto, RefreshDto, SetPasswordDto, UpdateProfileDto } from './auth.dto.js';
+import { ChangePasswordDto, DeleteAccountDto, ForgotPasswordDto, RegisterDto, VerifyEmailDto, LoginDto, RefreshDto, SetPasswordDto, UpdateProfileDto } from './auth.dto.js';
 import { PrivacyService } from '../privacy/privacy.service.js';
 import { AccountService } from './account.service.js';
 import { AuthService } from './auth.service.js';
+import { RegistrationService } from './registration.service.js';
 import { clearRefreshCookie, readRefreshToken, setRefreshCookie } from './refresh-cookie.js';
 
 /** IP & perangkat untuk dicatat di sesi login */
@@ -26,7 +27,37 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly account: AccountService,
     private readonly privacy: PrivacyService,
+    private readonly registration: RegistrationService,
   ) {}
+
+  /**
+   * Daftar akun baru → 202. Respons sama walau email sudah terdaftar (tidak membocorkan email terdaftar).
+   * Setelah itu langsung login dengan email & password yang sama; email verifikasi dikirim terpisah.
+   */
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(202)
+  @Post('register')
+  async register(@Body() dto: RegisterDto) {
+    await this.registration.register(dto);
+    return { message: 'Bila email ini belum terdaftar, akun dibuat dan email verifikasi dikirim. Silakan masuk.' };
+  }
+
+  /** Verifikasi email lewat token dari tautan email (sekali pakai, berlaku 24 jam) */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(204)
+  @Post('verify-email')
+  async verifyEmail(@Body() dto: VerifyEmailDto) {
+    await this.registration.verify(dto.token);
+  }
+
+  /** Kirim ulang email verifikasi (jeda 1 menit; 409 bila sudah terverifikasi) */
+  @HttpCode(204)
+  @Post('resend-verification')
+  async resendVerification(@CurrentUser() user: AuthUser) {
+    await this.registration.resend(user.id);
+  }
 
   /** Login → `{ accessToken, expiresIn }`; refresh token dipasang sebagai cookie httpOnly (pakai `credentials: 'include'`) */
   @Public()

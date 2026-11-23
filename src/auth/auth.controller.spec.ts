@@ -7,10 +7,10 @@ import { ForgotPasswordDto, UpdateProfileDto } from './auth.dto.js';
 const user = { id: 'u1', email: 'budi@a.com', role: 'USER' as const };
 
 function setup() {
-  const prisma = { user: { update: vi.fn(async ({ data }: any) => ({ id: 'u1', ...data })), findUniqueOrThrow: vi.fn() }, order: { findMany: vi.fn().mockResolvedValue([]) } };
+  const prisma = { user: { update: vi.fn(async ({ data }: any) => ({ id: 'u1', ...data })), findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'u1', emailVerifiedAt: null }) }, order: { findMany: vi.fn().mockResolvedValue([]) } };
   const auth = { requestPasswordReset: vi.fn() };
   const account = new AccountService(prisma as any);
-  return { ctrl: new AuthController(auth as any, account, {} as any), account, prisma, auth };
+  return { ctrl: new AuthController(auth as any, account, {} as any, {} as any), account, prisma, auth };
 }
 
 describe('Akun member (AuthController + AccountService)', () => {

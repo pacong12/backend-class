@@ -8,18 +8,20 @@ import type { UpdateProfileDto } from './auth.dto.js';
 export class AccountService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Profil + kelas yang aksesnya aktif */
-  profile(user: AuthUser) {
-    return this.prisma.user.findUniqueOrThrow({
+  /** Profil + kelas yang aksesnya aktif + status verifikasi email */
+  async profile(user: AuthUser) {
+    const { emailVerifiedAt, ...profile } = await this.prisma.user.findUniqueOrThrow({
       where: { id: user.id },
       select: {
-        id: true, email: true, name: true, phone: true, role: true, createdAt: true,
+        id: true, email: true, name: true, phone: true, role: true, createdAt: true, emailVerifiedAt: true,
         enrollments: {
           where: { status: 'ACTIVE' },
           select: { productId: true, planCode: true, tier: true, expiresAt: true, product: { select: { slug: true, title: true } } },
         },
       },
     });
+    // emailVerified=false → frontend menampilkan pengingat verifikasi
+    return { ...profile, emailVerified: emailVerifiedAt !== null, emailVerifiedAt };
   }
 
   /** Hanya nama & nomor HP; email dan role tidak bisa diubah sendiri. phone=null menghapus nomor. */

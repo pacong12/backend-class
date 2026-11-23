@@ -110,3 +110,20 @@ export function accountDeleted(p: { brand: string; name: string }): MailMessage 
     html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Sesuai permintaan, akun kamu beserta data pribadinya sudah dihapus. Catatan transaksi tetap disimpan tanpa identitas untuk keperluan pembukuan.</p><p>Bila kamu tidak merasa memintanya, segera hubungi kami.</p>`),
   };
 }
+
+export function verifyEmail(p: { brand: string; name: string; url: string; hours: number }): MailMessage {
+  return {
+    subject: 'Verifikasi email kamu',
+    text: `Halo ${p.name},\n\nTerima kasih sudah mendaftar. Verifikasi email kamu lewat tautan ini (berlaku ${p.hours} jam):\n${p.url}\n\nAbaikan email ini bila kamu tidak merasa mendaftar.\n\n${p.brand}`,
+    html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Terima kasih sudah mendaftar. Klik tombol di bawah untuk memverifikasi email kamu.</p>${button(p.url, 'Verifikasi email')}<p>Tautan berlaku ${p.hours} jam. Abaikan email ini bila kamu tidak merasa mendaftar.</p>`),
+  };
+}
+
+/** Dikirim bila seseorang mendaftar memakai email yang sudah punya akun (respons API tetap sama). */
+export function registrationAttempt(p: { brand: string; name: string; loginUrl: string; forgotUrl: string }): MailMessage {
+  return {
+    subject: 'Ada yang mencoba mendaftar dengan email kamu',
+    text: `Halo ${p.name},\n\nAda permintaan pendaftaran baru memakai email ini, padahal kamu sudah punya akun.\nBila itu kamu, masuk di ${p.loginUrl} atau atur ulang password di ${p.forgotUrl}.\nBila bukan, abaikan email ini — akunmu tetap aman.\n\n${p.brand}`,
+    html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Ada permintaan pendaftaran baru memakai email ini, padahal kamu sudah punya akun.</p>${button(p.loginUrl, 'Masuk')}<p>Lupa password? <a href="${esc(p.forgotUrl)}">Atur ulang di sini</a>. Bila bukan kamu, abaikan email ini — akunmu tetap aman.</p>`),
+  };
+}
