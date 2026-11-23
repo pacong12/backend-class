@@ -60,8 +60,8 @@ function withRandomIp(agent: Agent): HttpClient {
 
 // ───────── Data uji ─────────
 /** Password uji dibuat acak per run (tidak ada password tertulis di repo). */
-/** Acak per run dan memenuhi aturan password (huruf besar, kecil, angka, simbol). */
-export const randomPassword = () => `${randomBytes(12).toString('hex')}-Q${randomBytes(2).readUInt16BE() % 10}x`;
+/** Acak per run dan memenuhi aturan password (karakter berulang dirapatkan: tidak pernah 4× berturut-turut). */
+export const randomPassword = () => `${randomBytes(12).toString('hex').replace(/(.)\1+/g, '$1')}-Q${randomBytes(2).readUInt16BE() % 10}x`;
 export const PASSWORD = randomPassword();
 
 export async function createUser(t: TestApp, name: string, role: 'USER' | 'SUPERADMIN' = 'USER') {
