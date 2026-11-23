@@ -1,4 +1,4 @@
-import { BadGatewayException, GatewayTimeoutException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
+import { BadGatewayException, GatewayTimeoutException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { describeError } from '../common/errors.js';
@@ -110,8 +110,10 @@ export class DokuClient {
       if (res.status === 400 && text.includes('PAYMENT CHANNEL IS INACTIVE')) {
         throw new UnprocessableEntityException('Metode bayar ini sedang tidak tersedia. Silakan pilih metode lain.');
       }
+      // Cek status invoice yang tidak dikenal DOKU (mis. data uji, atau halaman bayar yang tidak pernah dibuat)
+      if (res.status === 404 && method === 'GET') throw new NotFoundException('Invoice tidak ditemukan di DOKU.');
       this.log.error(`DOKU ${method} ${target} → ${res.status}: ${text.slice(0, 500)}`);
-      throw new BadGatewayException('DOKU menolak permintaan pembayaran.');
+      throw new BadGatewayException(method === 'GET' ? 'DOKU menolak pengecekan status.' : 'DOKU menolak permintaan pembayaran.');
     }
     return JSON.parse(text) as T;
   }

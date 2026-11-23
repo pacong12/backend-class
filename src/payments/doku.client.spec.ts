@@ -202,6 +202,11 @@ describe('DokuClient – request ke DOKU', () => {
     await expect(client().createCheckout(input)).rejects.toBeInstanceOf(BadGatewayException);
   });
 
+  it('checkStatus: invoice tidak dikenal (404) → NotFound dengan pesan yang jelas', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 404, text: async () => '{"error":{"code":"data_not_found"}}' });
+    await expect(client().checkStatus('INV-X')).rejects.toThrow('Invoice tidak ditemukan di DOKU.');
+  });
+
   it('checkStatus memakai GET tanpa body dan tanpa Digest', async () => {
     fetchMock.mockResolvedValue(ok({ transaction: { status: 'PENDING' } }));
     await client().checkStatus('INV-1');

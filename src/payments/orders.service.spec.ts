@@ -471,6 +471,30 @@ describe('OrdersService.reconcile & refund', () => {
     expect(s.prisma.order.updateMany).toHaveBeenCalledWith({ where: { id: 'o1', status: 'PENDING' }, data: { status: 'EXPIRED' } });
   });
 
+  it('order lunas lewat percobaan kedua: dokuStatus dari percobaan yang lunas, hasil per percobaan, tidak ditutup', async () => {
+    const s = setup();
+    s.prisma.order.findUniqueOrThrow.mockResolvedValue({ id: 'o1', orderNo: 'INV-1', status: 'PAID', payments: [
+      { invoiceNo: 'INV-1M1', amount: 150000, status: 'SUCCESS', method: 'VIRTUAL_ACCOUNT_BRI', payUrl: 'https://pay.test/2' },
+      { invoiceNo: 'INV-1', amount: 150000, status: 'EXPIRED', method: 'VIRTUAL_ACCOUNT_BCA', payUrl: 'https://pay.test/1' },
+    ] });
+    s.doku.checkStatus.mockImplementation(async (inv: string) => ({ order: { amount: 150000 }, transaction: { status: inv.endsWith('M1') ? 'SUCCESS' : 'EXPIRED' } }));
+    vi.spyOn(s.service, 'fulfill').mockResolvedValue(false);
+    const r = await s.service.reconcile('o1');
+    expect(r.dokuStatus).toBe('SUCCESS');
+    expect(r.attempts).toEqual([
+      { invoiceNo: 'INV-1M1', method: 'VIRTUAL_ACCOUNT_BRI', status: 'SUCCESS', dokuStatus: 'SUCCESS' },
+      { invoiceNo: 'INV-1', method: 'VIRTUAL_ACCOUNT_BCA', status: 'EXPIRED', dokuStatus: 'EXPIRED' },
+    ]);
+    expect(s.prisma.order.updateMany).not.toHaveBeenCalled(); // tidak semua kedaluwarsa
+  });
+
+  it('invoice tidak dikenal DOKU → NOT_FOUND (bukan error 502)', async () => {
+    const s = withOrder();
+    s.doku.checkStatus.mockRejectedValue(new NotFoundException('Invoice tidak ditemukan di DOKU.'));
+    await expect(s.service.reconcile('o1')).resolves.toMatchObject({ dokuStatus: 'NOT_FOUND', attempts: [{ dokuStatus: 'NOT_FOUND' }] });
+    expect(s.prisma.order.updateMany).not.toHaveBeenCalled();
+  });
+
   it('order tanpa pembayaran → 404', async () => {
     const s = setup();
     s.prisma.order.findUniqueOrThrow.mockResolvedValue({ id: 'o1', payments: [] });
