@@ -139,6 +139,15 @@ Penghapusan = anonimisasi: email, nama, HP, sesi, progres, akses, dan data pembe
 dihapus; catatan transaksi (nomor order, nominal, metode, tanggal) tetap ada tanpa identitas untuk
 pembukuan. Lama penyimpanan catatan transaksi sebaiknya dikonsultasikan dengan ahli hukum/akuntan.
 
+### Enkripsi data
+
+Kolom berikut dienkripsi AES-256-GCM sebelum masuk database (kunci: `DATA_ENCRYPTION_KEY`):
+nomor HP akun & pembeli, IP & perangkat sesi login, respons DOKU, dan isi notifikasi DOKU (nomor
+invoice tetap terbaca). API mengembalikan nilai aslinya. Data yang diubah langsung di database
+ditolak saat dibaca. Email dan nama tidak dienkripsi karena dipakai untuk login, pencarian admin, dan
+email; keduanya dilindungi oleh enkripsi disk server/database. Data lama dan rotasi kunci:
+`npm run data:encrypt` (lihat DEPLOY.md).
+
 ## Role
 
 - **USER** — pembeli/member: hanya kelas yang dibeli, sesuai tier paket.
