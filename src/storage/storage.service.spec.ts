@@ -36,9 +36,9 @@ describe('StorageService (R2)', () => {
     expect(u.searchParams.get('response-content-disposition')).toBe(`attachment; filename="Preset-Ngedit.zip"; filename*=UTF-8''Preset%20Ngedit.zip`);
   });
 
-  it('URL upload menandatangani Content-Type', async () => {
-    const u = new URL((await storage().uploadUrl('video/2026/x/a.mp4', 'video/mp4')).url);
-    expect(u.searchParams.get('X-Amz-SignedHeaders')).toBe('content-type;host');
+  it('URL upload menandatangani Content-Type dan ukuran file', async () => {
+    const u = new URL((await storage().uploadUrl('video/2026/x/a.mp4', 'video/mp4', 1234)).url);
+    expect(u.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;content-type;host');
     expect(u.searchParams.get('X-Amz-Expires')).toBe('900');
   });
 
