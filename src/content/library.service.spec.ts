@@ -4,14 +4,14 @@ import { defaultRevisionPrompt } from './library.service.js';
 describe('resep gaya', () => {
   const md = [
     '# Gaya edit: Brand Pop', '', '## 1. Cara memakai', '', '- aturan', '',
-    '## 2. Rasa gaya ini', '', 'Ceria, penuh **energi**: kata-kata meloncat jadi pil oranye.', '',
-    'Kesan yang harus sampai ke penonton: "seru, gampang, aku juga bisa".', '', '## 3. Warna', '',
+    '## 2. Rasa gaya ini', '', 'Contoh rasa, sangat **singkat**: rincian contoh di sini.', '',
+    'Kesan yang harus sampai ke penonton: "kesan contoh".', '', '## 3. Warna', '',
   ].join('\n');
 
   it('nama, tagline (dipotong di titik dua), deskripsi, kesan, dan grup dari nama file', () => {
     expect(parseStyleRecipe('brand-pop', md)).toMatchObject({
-      name: 'Brand Pop', tagline: 'Ceria, penuh energi.', description: 'Kata-kata meloncat jadi pil oranye.',
-      suitedFor: 'seru, gampang, aku juga bisa', group: 'Berani', tags: ['berani'], fileContent: md,
+      name: 'Brand Pop', tagline: 'Contoh rasa, sangat singkat.', description: 'Rincian contoh di sini.',
+      suitedFor: 'kesan contoh', group: 'Berani', tags: ['berani'], fileContent: md,
     });
   });
 
