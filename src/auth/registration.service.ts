@@ -51,7 +51,7 @@ export class RegistrationService {
   async resend(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, name: true, emailVerifiedAt: true } });
     if (user.emailVerifiedAt) throw new ConflictException('Email sudah terverifikasi.');
-    const last = await this.prisma.emailVerificationToken.findFirst({ where: { userId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+    const last = await this.prisma.userToken.findFirst({ where: { userId, purpose: 'EMAIL_VERIFICATION' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
     const wait = last ? last.createdAt.getTime() + RESEND_COOLDOWN_MS - Date.now() : 0;
     if (wait > 0) throw new TooManyAttemptsException(Math.ceil(wait / 1000), 'Tunggu sebentar sebelum meminta email verifikasi lagi.');
     await this.sendVerification(userId, user.email, user.name);
@@ -59,10 +59,11 @@ export class RegistrationService {
 
   /** Tautan dari email: tandai email terverifikasi. Sekali pakai, juga bila diklik bersamaan. */
   async verify(token: string) {
-    const rec = await this.prisma.emailVerificationToken.findUnique({ where: { tokenHash: sha256(token) } });
-    if (!rec || rec.usedAt || rec.expiresAt < new Date()) throw new BadRequestException('Tautan verifikasi tidak valid atau sudah kedaluwarsa.');
+    const rec = await this.prisma.userToken.findUnique({ where: { tokenHash: sha256(token) } });
+    // purpose dicek: token reset password tidak bisa dipakai untuk verifikasi email
+    if (!rec || rec.purpose !== 'EMAIL_VERIFICATION' || rec.usedAt || rec.expiresAt < new Date()) throw new BadRequestException('Tautan verifikasi tidak valid atau sudah kedaluwarsa.');
     await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.emailVerificationToken.updateMany({ where: { id: rec.id, usedAt: null }, data: { usedAt: new Date() } });
+      const claimed = await tx.userToken.updateMany({ where: { id: rec.id, usedAt: null }, data: { usedAt: new Date() } });
       if (claimed.count === 0) throw new BadRequestException('Tautan verifikasi tidak valid atau sudah kedaluwarsa.');
       await tx.user.updateMany({ where: { id: rec.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } });
     });
@@ -79,7 +80,7 @@ export class RegistrationService {
         role: 'USER',
         emailVerifiedAt: null,
         createdAt: { lt: new Date(Date.now() - UNVERIFIED_RETENTION_DAYS * 86_400_000) },
-        emailVerifications: { some: {} },
+        tokens: { some: { purpose: 'EMAIL_VERIFICATION' } },
         orders: { none: {} },
         enrollments: { none: {} },
       },
@@ -91,9 +92,9 @@ export class RegistrationService {
     const token = randomBytes(32).toString('base64url');
     await this.prisma.$transaction([
       // Hanya tautan terbaru yang berlaku
-      this.prisma.emailVerificationToken.deleteMany({ where: { userId, usedAt: null } }),
-      this.prisma.emailVerificationToken.create({
-        data: { userId, tokenHash: sha256(token), expiresAt: new Date(Date.now() + VERIFY_TTL_HOURS * 3_600_000) },
+      this.prisma.userToken.deleteMany({ where: { userId, purpose: 'EMAIL_VERIFICATION', usedAt: null } }),
+      this.prisma.userToken.create({
+        data: { userId, purpose: 'EMAIL_VERIFICATION', tokenHash: sha256(token), expiresAt: new Date(Date.now() + VERIFY_TTL_HOURS * 3_600_000) },
       }),
     ]);
     const url = `${frontendUrl(this.config)}/verifikasi-email?token=${token}`;
