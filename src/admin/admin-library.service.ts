@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -95,6 +95,36 @@ export class AdminLibraryService {
 
   removeStyleEntry(actor: AuthUser, id: string) {
     return this.writer.run(actor, 'styleEntry.delete', 'StyleEntry', id, () => this.prisma.styleEntry.delete({ where: { id } }));
+  }
+
+  // ───────── Kamus istilah ─────────
+  glossary(productId: string) {
+    return this.prisma.glossaryTerm.findMany({ where: { productId }, orderBy: [{ category: 'asc' }, { position: 'asc' }, { term: 'asc' }] });
+  }
+
+  async createGlossaryTerm(actor: AuthUser, productId: string, dto: D.CreateGlossaryTermDto) {
+    await this.assertLessons(productId, dto.lessonIds);
+    const position = dto.position ?? (await nextPosition(this.prisma.glossaryTerm.aggregate({ where: { productId, category: dto.category }, _max: { position: true } })));
+    return this.writer.save(actor, 'glossary.create', 'GlossaryTerm', () => this.prisma.glossaryTerm.create({ data: { ...dto, productId, position } }));
+  }
+
+  async updateGlossaryTerm(actor: AuthUser, id: string, dto: D.UpdateGlossaryTermDto) {
+    if (dto.lessonIds) {
+      const t = await this.prisma.glossaryTerm.findUnique({ where: { id }, select: { productId: true } });
+      if (t) await this.assertLessons(t.productId, dto.lessonIds);
+    }
+    return this.writer.save(actor, 'glossary.update', 'GlossaryTerm', () => this.prisma.glossaryTerm.update({ where: { id }, data: dto }));
+  }
+
+  removeGlossaryTerm(actor: AuthUser, id: string) {
+    return this.writer.run(actor, 'glossary.delete', 'GlossaryTerm', id, () => this.prisma.glossaryTerm.delete({ where: { id } }));
+  }
+
+  /** Lesson rujukan harus milik kelas yang sama */
+  private async assertLessons(productId: string, ids?: string[]) {
+    if (!ids?.length) return;
+    const n = await this.prisma.lesson.count({ where: { id: { in: ids }, module: { productId } } });
+    if (n !== new Set(ids).size) throw new BadRequestException('lessonIds harus lesson di kelas yang sama.');
   }
 
   // ───────── Checklist ─────────

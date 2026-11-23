@@ -15,7 +15,7 @@ function setup() {
     order: { findMany: vi.fn().mockResolvedValue([{ id: 'o1', orderNo: 'INV-1' }, { id: 'o2', orderNo: 'INV-2' }]), updateMany: vi.fn() },
     payment: { updateMany: vi.fn() },
     refund: { updateMany: vi.fn() },
-    session: del(), userToken: del(), lessonProgress: del(), checklistProgress: del(), enrollment: del(), loginThrottle: del(),
+    session: del(), userToken: del(), lessonProgress: del(), checklistProgress: del(), enrollment: del(), loginThrottle: del(), brandProfile: del(), promptFavorite: del(),
     auditLog: { updateMany: vi.fn(), create: vi.fn() },
     user: { update: vi.fn() },
     $executeRaw: vi.fn(),
@@ -54,7 +54,7 @@ describe('PrivacyService.anonymize', () => {
   it('aktivitas, sesi, akses, kunci login, dan meta audit dihapus', async () => {
     const s = setup();
     await s.service.anonymize('u1', { actorId: 'u1', by: 'self' });
-    for (const m of ['session', 'userToken', 'lessonProgress', 'checklistProgress', 'enrollment'] as const) {
+    for (const m of ['session', 'userToken', 'lessonProgress', 'checklistProgress', 'enrollment', 'brandProfile', 'promptFavorite'] as const) {
       expect(s.tx[m].deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
     }
     expect(s.tx.loginThrottle.deleteMany).toHaveBeenCalledWith({ where: { key: 'budi@a.com' } });

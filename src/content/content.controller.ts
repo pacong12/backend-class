@@ -1,14 +1,71 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Put, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, type AuthUser } from '../common/decorators.js';
 import { ContentService } from './content.service.js';
 import { ProgressDto } from './content.dto.js';
+import { BrandProfileDto } from './brand.dto.js';
+import { LibraryService } from './library.service.js';
 
 @ApiTags('Kelas member')
 @ApiBearerAuth()
 @Controller()
 export class ContentController {
-  constructor(private readonly content: ContentService) {}
+  constructor(
+    private readonly content: ContentService,
+    private readonly library: LibraryService,
+  ) {}
+
+  /** Kamus istilah kelas (sesuai tier), urut kategori */
+  @Get('courses/:slug/glossary')
+  glossary(@CurrentUser() u: AuthUser, @Param('slug') slug: string) {
+    return this.library.glossary(u, slug);
+  }
+
+  /** Profil brand member untuk kelas ini; 404 bila kelas tidak punya form brand */
+  @Get('courses/:slug/brand')
+  brand(@CurrentUser() u: AuthUser, @Param('slug') slug: string) {
+    return this.library.getBrand(u, slug);
+  }
+
+  /** Simpan profil brand (mengganti seluruh isi). Maks 8 KB */
+  @Put('courses/:slug/brand')
+  saveBrand(@CurrentUser() u: AuthUser, @Param('slug') slug: string, @Body() dto: BrandProfileDto) {
+    return this.library.putBrand(u, slug, dto);
+  }
+
+  /** Mulai ulang kelas: hapus progres lesson & checklist (profil brand & favorit tetap) */
+  @HttpCode(204)
+  @Post('courses/:slug/progress/reset')
+  async resetProgress(@CurrentUser() u: AuthUser, @Param('slug') slug: string) {
+    await this.library.resetProgress(u, slug);
+  }
+
+  /** Tandai / batalkan prompt favorit (toggle) */
+  @HttpCode(200)
+  @Post('prompts/:id/favorite')
+  toggleFavorite(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.library.setFavorite(u, id);
+  }
+
+  @Put('prompts/:id/favorite')
+  addFavorite(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.library.setFavorite(u, id, true);
+  }
+
+  @Delete('prompts/:id/favorite')
+  removeFavorite(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.library.setFavorite(u, id, false);
+  }
+
+  /** Unduh resep gaya (.md) setelah akses & tier dicek */
+  @Get('style-entries/:id/file')
+  @Header('Content-Type', 'text/markdown; charset=utf-8')
+  async styleFile(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Res({ passthrough: true }) res: Response) {
+    const f = await this.library.styleFile(u, id);
+    res.setHeader('Content-Disposition', `attachment; filename="${f.filename}"`);
+    return new StreamableFile(Buffer.from(f.content, 'utf8'));
+  }
 
   /** Kelas yang dimiliki member beserta persentase progres */
   @Get('courses')

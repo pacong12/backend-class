@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
 import { AdminLibraryService } from './admin-library.service.js';
@@ -115,6 +115,28 @@ export class AdminLibraryController {
   }
 
   // ───────── Checklist ─────────
+  // ───────── Kamus istilah ─────────
+  @Get('products/:id/glossary')
+  glossary(@Param('id', ParseUUIDPipe) productId: string) {
+    return this.library.glossary(productId);
+  }
+
+  @Post('products/:id/glossary')
+  createGlossaryTerm(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) productId: string, @Body() dto: D.CreateGlossaryTermDto) {
+    return this.library.createGlossaryTerm(u, productId, dto);
+  }
+
+  @Patch('glossary/:id')
+  updateGlossaryTerm(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: D.UpdateGlossaryTermDto) {
+    return this.library.updateGlossaryTerm(u, id, dto);
+  }
+
+  @Delete('glossary/:id')
+  @HttpCode(204)
+  async removeGlossaryTerm(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.library.removeGlossaryTerm(u, id);
+  }
+
   @Post('products/:id/checklist')
   createChecklistItem(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) productId: string, @Body() dto: D.CreateChecklistItemDto) {
     return this.library.createChecklistItem(u, productId, dto);

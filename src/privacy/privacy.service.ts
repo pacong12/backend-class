@@ -37,6 +37,8 @@ export class PrivacyService {
         lessonProgress: { select: { lastPositionSec: true, completedAt: true, updatedAt: true, lesson: { select: { title: true } } } },
         checklistProgress: { select: { doneAt: true, item: { select: { label: true } } } },
         sessions: { select: { createdAt: true, expiresAt: true, revokedAt: true, ip: true, userAgent: true }, orderBy: { createdAt: 'desc' } },
+        brandProfiles: { select: { data: true, updatedAt: true, product: { select: { slug: true, title: true } } } },
+        promptFavorites: { select: { createdAt: true, prompt: { select: { title: true } } } },
       },
     });
     if (!user) throw new NotFoundException('User tidak ditemukan.');
@@ -98,6 +100,9 @@ export class PrivacyService {
       await tx.session.deleteMany({ where: { userId } });
       await tx.userToken.deleteMany({ where: { userId } });
       await tx.lessonProgress.deleteMany({ where: { userId } });
+      // Profil brand (nama usaha, warna, dll.) & prompt favorit milik pemilik data
+      await tx.brandProfile.deleteMany({ where: { userId } });
+      await tx.promptFavorite.deleteMany({ where: { userId } });
       await tx.checklistProgress.deleteMany({ where: { userId } });
       await tx.enrollment.deleteMany({ where: { userId } });
       await tx.loginThrottle.deleteMany({ where: { key: originalEmail } });
