@@ -46,6 +46,13 @@ describe('RegistrationService.register', () => {
     expect(s.mail.send.mock.calls[0][1].text).toContain('https://kelas.test/lupa-password');
   });
 
+  it('password memuat bagian email → 400, sebelum melihat apakah email terdaftar', async () => {
+    const s = setup();
+    await expect(s.service.register({ name: 'B', email: 'santoso@a.com', password: `Santoso-${PW}` })).rejects.toThrow('nama atau email');
+    expect(s.prisma.user.findUnique).not.toHaveBeenCalled();
+    expect(s.mail.send).not.toHaveBeenCalled();
+  });
+
   it('pendaftaran bersamaan dengan email sama (unique bentrok) tidak error', async () => {
     const s = setup();
     s.prisma.user.create.mockRejectedValue(Object.assign(new Error('dup'), { code: 'P2002' }));

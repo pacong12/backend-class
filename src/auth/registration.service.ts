@@ -7,6 +7,7 @@ import { frontendUrl } from '../common/urls.js';
 import { MailService } from '../mail/mail.service.js';
 import { registrationAttempt, verifyEmail } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { assertNotPersonal } from './password-policy.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 export const VERIFY_TTL_HOURS = 24;
@@ -32,6 +33,8 @@ export class RegistrationService {
    */
   async register(dto: { name: string; email: string; password: string }) {
     const email = dto.email.trim().toLowerCase();
+    // Dicek sebelum melihat apakah email terdaftar, supaya penolakan ini tidak membocorkan apa pun
+    assertNotPersonal(dto.password, { email, name: dto.name });
     const existing = await this.prisma.user.findUnique({ where: { email }, select: { name: true } });
     const app = frontendUrl(this.config);
     if (existing) {
