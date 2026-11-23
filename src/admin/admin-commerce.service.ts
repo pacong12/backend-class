@@ -59,7 +59,12 @@ export class AdminCommerceService {
       },
     });
     if (!order) throw new NotFoundException('Order tidak ditemukan.');
-    return { ...decryptProps(order, 'buyerPhone'), payments: order.payments.map((p) => ({ ...p, rawResponse: decryptJson(p.rawResponse) })) };
+    // viewTokenHash & header tanda tangan DOKU tidak perlu di layar admin
+    const { viewTokenHash: _token, ...rest } = order;
+    return {
+      ...decryptProps(rest, 'buyerPhone'),
+      payments: order.payments.map((p) => ({ ...p, rawResponse: withoutHeaders(decryptJson(p.rawResponse)) })),
+    };
   }
 
   // ───────── Kupon ─────────
@@ -121,4 +126,11 @@ function assertCouponValue(type: string, value: number) {
 
 function assertWindow(from?: Date | null, until?: Date | null) {
   if (from && until && from >= until) throw new BadRequestException('validFrom harus sebelum validUntil.');
+}
+
+/** Respons DOKU tersimpan tanpa bagian `headers` (berisi tanda tangan request) */
+function withoutHeaders(raw: unknown) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const { headers: _headers, ...rest } = raw as Record<string, unknown>;
+  return rest;
 }

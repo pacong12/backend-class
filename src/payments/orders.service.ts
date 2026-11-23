@@ -241,20 +241,32 @@ export class OrdersService {
   async reconcile(orderId: string) {
     const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: { orderBy: { createdAt: 'desc' } } } });
     if (!order.payments.length) throw new NotFoundException('Order tanpa pembayaran.');
-    // Pembeli bisa mengganti metode: cek setiap percobaan (terbaru dulu); yang lunas memenuhi order
-    let status = '';
-    for (const payment of order.payments.filter((p) => p.status !== 'SUCCESS' && p.payUrl)) {
-      const res = await this.doku.checkStatus(payment.invoiceNo);
-      const s = String(res?.transaction?.status ?? '').toUpperCase();
-      status ||= s;
-      if (s === 'SUCCESS' && Number(res?.order?.amount) === payment.amount) {
-        await this.fulfill(order.id, { method: res?.channel?.id, raw: res, invoiceNo: payment.invoiceNo });
-        status = s;
-        break;
+    // Pembeli bisa mengganti metode: cek setiap percobaan yang punya halaman bayar (terbaru dulu)
+    const attempts: { invoiceNo: string; method: string | null; status: string; dokuStatus: string }[] = [];
+    for (const payment of order.payments.filter((p) => p.payUrl)) {
+      let dokuStatus: string;
+      try {
+        const res = await this.doku.checkStatus(payment.invoiceNo);
+        dokuStatus = String(res?.transaction?.status ?? '').toUpperCase() || 'UNKNOWN';
+        // Yang lunas memenuhi order (idempoten: order yang sudah PAID tidak diproses ulang)
+        if (dokuStatus === 'SUCCESS' && Number(res?.order?.amount) === payment.amount) {
+          await this.fulfill(order.id, { method: res?.channel?.id, raw: res, invoiceNo: payment.invoiceNo });
+        }
+      } catch (e) {
+        if (!(e instanceof NotFoundException)) throw e;
+        dokuStatus = 'NOT_FOUND'; // invoice tidak dikenal DOKU
       }
+      attempts.push({ invoiceNo: payment.invoiceNo, method: payment.method, status: payment.status, dokuStatus });
     }
-    if (status === 'EXPIRED') await this.markExpired(order.id);
-    return { dokuStatus: status, order: await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { orderNo: true, status: true } }) };
+    // Order ditutup hanya bila semua percobaan sudah kedaluwarsa di DOKU
+    if (attempts.length && attempts.every((a) => a.dokuStatus === 'EXPIRED')) await this.markExpired(order.id);
+    // Status yang menentukan hasil: percobaan yang lunas, kalau tidak ada maka percobaan terbaru
+    const decisive = attempts.find((a) => a.dokuStatus === 'SUCCESS') ?? attempts[0];
+    return {
+      dokuStatus: decisive?.dokuStatus ?? null,
+      attempts,
+      order: await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { orderNo: true, status: true } }),
+    };
   }
 
   // ───────── Pemenuhan order ─────────
