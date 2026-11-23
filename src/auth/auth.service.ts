@@ -85,8 +85,8 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
     if (!user || !user.isActive) return;
     // Jeda 1 menit per akun: mencegah inbox pembeli dibanjiri email reset
-    const recent = await this.prisma.passwordResetToken.count({
-      where: { userId: user.id, usedAt: null, createdAt: { gt: new Date(Date.now() - 60_000) } },
+    const recent = await this.prisma.userToken.count({
+      where: { userId: user.id, purpose: 'PASSWORD_RESET', usedAt: null, createdAt: { gt: new Date(Date.now() - 60_000) } },
     });
     if (recent > 0) return;
     const token = await this.createPasswordToken(user.id, 2);
@@ -96,25 +96,26 @@ export class AuthService {
 
   /** Token sekali pakai untuk atur password pertama (setelah bayar) atau reset. Mengembalikan token mentah. */
   async createPasswordToken(userId: string, ttlHours = 72) {
-    await this.prisma.passwordResetToken.deleteMany({
-      where: { userId, OR: [{ expiresAt: { lt: new Date() } }, { usedAt: { not: null } }] },
+    await this.prisma.userToken.deleteMany({
+      where: { userId, purpose: 'PASSWORD_RESET', OR: [{ expiresAt: { lt: new Date() } }, { usedAt: { not: null } }] },
     });
     const token = randomBytes(32).toString('base64url');
-    await this.prisma.passwordResetToken.create({
-      data: { userId, tokenHash: sha256(token), expiresAt: new Date(Date.now() + ttlHours * 3_600_000) },
+    await this.prisma.userToken.create({
+      data: { userId, purpose: 'PASSWORD_RESET', tokenHash: sha256(token), expiresAt: new Date(Date.now() + ttlHours * 3_600_000) },
     });
     return token;
   }
 
   async setPasswordWithToken(token: string, newPassword: string) {
-    const rec = await this.prisma.passwordResetToken.findUnique({ where: { tokenHash: sha256(token) } });
-    if (!rec || rec.usedAt || rec.expiresAt < new Date()) {
+    const rec = await this.prisma.userToken.findUnique({ where: { tokenHash: sha256(token) } });
+    // purpose dicek: token verifikasi email tidak bisa dipakai untuk mengganti password
+    if (!rec || rec.purpose !== 'PASSWORD_RESET' || rec.usedAt || rec.expiresAt < new Date()) {
       throw new BadRequestException('Tautan tidak valid atau sudah kedaluwarsa.');
     }
     const passwordHash = await this.hashPassword(newPassword);
     const user = await this.prisma.$transaction(async (tx) => {
       // Klaim bersyarat: tautan yang diklik bersamaan hanya berhasil sekali
-      const claimed = await tx.passwordResetToken.updateMany({ where: { id: rec.id, usedAt: null }, data: { usedAt: new Date() } });
+      const claimed = await tx.userToken.updateMany({ where: { id: rec.id, usedAt: null }, data: { usedAt: new Date() } });
       if (claimed.count === 0) throw new BadRequestException('Tautan tidak valid atau sudah kedaluwarsa.');
       await tx.session.updateMany({ where: { userId: rec.userId, revokedAt: null }, data: { revokedAt: new Date() } });
       // Tautan dikirim ke email akun → membukanya membuktikan email itu milik pemiliknya

@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { LESSON_DURATION_SELECT, lessonDuration } from '../content/lesson-duration.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const PUBLISHED_LESSONS = { where: { isPublished: true }, orderBy: { position: 'asc' as const } };
@@ -13,9 +14,9 @@ export class CatalogService {
       where: { isPublished: true },
       orderBy: { createdAt: 'asc' },
       select: {
-        slug: true, title: true, description: true, coverUrl: true, price: true, compareAtPrice: true,
+        slug: true, title: true, description: true, coverUrl: true, compareAtPrice: true,
         plans: { where: { isActive: true }, orderBy: { tier: 'asc' }, select: { code: true, name: true, tier: true, price: true } },
-        modules: { where: { isPublished: true }, select: { lessons: { ...PUBLISHED_LESSONS, select: { durationSec: true } } } },
+        modules: { where: { isPublished: true }, select: { lessons: { ...PUBLISHED_LESSONS, select: LESSON_DURATION_SELECT } } },
       },
     });
     return products.map(({ modules, ...p }) => ({ ...p, ...this.stats(modules), startingPrice: this.startingPrice(p) }));
@@ -25,7 +26,7 @@ export class CatalogService {
     const product = await this.prisma.product.findFirst({
       where: { slug, isPublished: true },
       select: {
-        slug: true, title: true, description: true, coverUrl: true, price: true, compareAtPrice: true,
+        slug: true, title: true, description: true, coverUrl: true, compareAtPrice: true,
         plans: { where: { isActive: true }, orderBy: { tier: 'asc' }, select: { code: true, name: true, tier: true, price: true } },
         modules: {
           where: { isPublished: true },
@@ -35,7 +36,7 @@ export class CatalogService {
             lessons: {
               ...PUBLISHED_LESSONS,
               // Silabus saja: judul & durasi. id hanya untuk lesson preview (boleh ditonton tanpa membeli).
-              select: { id: true, title: true, type: true, durationSec: true, minTier: true, isPreview: true },
+              select: { id: true, title: true, type: true, minTier: true, isPreview: true, ...LESSON_DURATION_SELECT },
             },
           },
         },
@@ -49,22 +50,24 @@ export class CatalogService {
       startingPrice: this.startingPrice(rest),
       curriculum: modules.map((m) => ({
         ...m,
-        lessons: m.lessons.map(({ id, isPreview, ...l }) => ({ ...l, isPreview, previewLessonId: isPreview ? id : null })),
+        lessons: m.lessons.map(({ id, isPreview, videoAsset, ...l }) => ({
+          ...l, durationSec: lessonDuration({ ...l, videoAsset }), isPreview, previewLessonId: isPreview ? id : null,
+        })),
       })),
     };
   }
 
-  private stats(modules: { lessons: { durationSec: number | null }[] }[]) {
+  private stats(modules: { lessons: Parameters<typeof lessonDuration>[0][] }[]) {
     const lessons = modules.flatMap((m) => m.lessons);
     return {
       moduleCount: modules.length,
       lessonCount: lessons.length,
-      totalDurationSec: lessons.reduce((t, l) => t + (l.durationSec ?? 0), 0),
+      totalDurationSec: lessons.reduce((t, l) => t + (lessonDuration(l) ?? 0), 0),
     };
   }
 
-  /** Harga termurah dari paket aktif; bila belum ada paket, pakai harga produk. */
-  private startingPrice(p: { price: number; plans: { price: number }[] }) {
-    return p.plans.length ? Math.min(...p.plans.map((x) => x.price)) : p.price;
+  /** Harga termurah dari paket aktif — harga yang benar-benar bisa dibeli; null bila belum ada paket. */
+  private startingPrice(p: { plans: { price: number }[] }) {
+    return p.plans.length ? Math.min(...p.plans.map((x) => x.price)) : null;
   }
 }

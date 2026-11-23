@@ -66,6 +66,12 @@ enum PaymentStatus {
   EXPIRED
 }
 
+/// PASSWORD_RESET: atur password pertama / lupa password. EMAIL_VERIFICATION: verifikasi email pendaftaran.
+enum TokenPurpose {
+  PASSWORD_RESET
+  EMAIL_VERIFICATION
+}
+
 enum CouponType {
   PERCENT
   FIXED
@@ -89,8 +95,7 @@ model User {
   updatedAt    DateTime  @updatedAt
 
   sessions           Session[]
-  passwordResets     PasswordResetToken[]
-  emailVerifications EmailVerificationToken[]
+  tokens             UserToken[]
   enrollments        Enrollment[]
   orders             Order[]
   lessonProgress     LessonProgress[]
@@ -113,31 +118,21 @@ model Session {
   @@index([userId])
 }
 
-model PasswordResetToken {
-  id        String    @id @default(uuid())
+/// Tautan sekali pakai yang dikirim ke email user (disimpan sebagai hash SHA-256)
+model UserToken {
+  id        String       @id @default(uuid())
   userId    String
-  tokenHash String    @unique
+  purpose   TokenPurpose
+  tokenHash String       @unique
   expiresAt DateTime
   usedAt    DateTime?
-  createdAt DateTime  @default(now())
+  createdAt DateTime     @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([userId, purpose])
 }
 
-model EmailVerificationToken {
-  id        String    @id @default(uuid())
-  userId    String
-  tokenHash String    @unique
-  expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime  @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-}
 
 // ───────────── Produk & akses ─────────────
 model Product {
@@ -146,7 +141,7 @@ model Product {
   title          String
   description    String?
   coverUrl       String?
-  price          Int      @default(0)
+  /// Harga coret di halaman jualan (opsional). Harga yang ditagihkan selalu dari ProductPlan.
   compareAtPrice Int?
   isPublished    Boolean  @default(false)
   createdAt      DateTime @default(now())
@@ -241,6 +236,7 @@ model Lesson {
   position            Int
   type                LessonType @default(VIDEO)
   videoAssetId        String?
+  /// Untuk lesson teks (waktu baca) atau cadangan; lesson video memakai durasi videonya
   durationSec         Int?
   minTier             Int        @default(1)
   isPreview           Boolean    @default(false)
@@ -425,7 +421,6 @@ model Coupon {
   type      CouponType
   value     Int
   maxUses   Int?
-  usedCount Int        @default(0)
   productId String?
   validFrom DateTime?
   validUntil DateTime?

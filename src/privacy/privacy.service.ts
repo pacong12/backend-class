@@ -86,7 +86,7 @@ export class PrivacyService {
       }
 
       await tx.session.deleteMany({ where: { userId } });
-      await tx.passwordResetToken.deleteMany({ where: { userId } });
+      await tx.userToken.deleteMany({ where: { userId } });
       await tx.lessonProgress.deleteMany({ where: { userId } });
       await tx.checklistProgress.deleteMany({ where: { userId } });
       await tx.enrollment.deleteMany({ where: { userId } });
