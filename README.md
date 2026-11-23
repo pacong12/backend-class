@@ -119,6 +119,22 @@ menyertakan ID ini saat melapor masalah; cari ID yang sama di log server untuk m
 `private, no-store`. Endpoint baru otomatis `no-store`; izinkan caching hanya dengan `@CacheControl(...)`
 untuk data publik yang sama bagi semua orang.
 
+## Pembayaran (pilih metode di situs)
+
+1. `GET /api/payment-methods` → `[{ code, group: VA|QRIS|EWALLET|RETAIL|CARD, name }]` untuk pilihan metode.
+   Atur lewat `DOKU_PAYMENT_METHODS` (kode dipisah koma; kosong = semua kecuali QRIS).
+2. `POST /api/checkout` `{ productSlug, planCode, buyerEmail, buyerName, buyerPhone?, couponCode?, paymentMethod? }`
+   → `{ orderNo, status, total, expiresAt, viewToken, payUrl, payment }`.
+   `payment = { type: 'REDIRECT', method, url, expiresAt }`: arahkan pembeli ke `url`; halaman DOKU langsung
+   membuka metode yang dipilih (nomor VA, kode bayar, dll.). Tanpa `paymentMethod`, pembeli memilih di DOKU.
+   Metode yang belum aktif di DOKU → 422.
+3. `GET /api/orders/:orderNo/payment?token=<viewToken>` → status & instruksi terkini (untuk membuka ulang
+   halaman bayar). Tanpa token yang benar → 404: nomor order saja tidak membuka apa pun.
+4. `POST /api/orders/:orderNo/payment` `{ token, paymentMethod }` → ganti metode untuk order yang belum
+   dibayar (halaman DOKU baru untuk sisa waktu order). Percobaan lama tetap sah sampai kedaluwarsa; order
+   hanya dipenuhi sekali, percobaan lain ditutup.
+5. `GET /api/orders/:orderNo/status` untuk polling setelah kembali dari DOKU.
+
 ## Media video
 
 `POST /api/admin/media` `{ kind: 'VIDEO', provider, ref, durationSec }`. Format `ref`:

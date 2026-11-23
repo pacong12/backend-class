@@ -35,7 +35,7 @@ function setup(env: Record<string, string> = {}) {
       findMany: vi.fn(),
       update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), count: vi.fn().mockResolvedValue(0),
     },
-    payment: { update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
+    payment: { update: vi.fn(async ({ data }: any) => ({ method: null, expiresAt: null, ...data })), updateMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() },
     paymentWebhookEvent: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
     $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(tx) : Promise.all(arg))),
   };
@@ -85,10 +85,30 @@ describe('OrdersService.checkout', () => {
     expect(data.items.create).toMatchObject({ planId: 'plan-1', planCode: 'standar', tier: 1, unitPrice: 150000 });
     expect(data.payments.create).toMatchObject({ invoiceNo: data.orderNo, amount: 150000 });
 
-    expect(res).toEqual({ orderNo: data.orderNo, status: 'PENDING', total: 150000, payUrl: 'https://pay.test/x' });
+    expect(res).toMatchObject({ orderNo: data.orderNo, status: 'PENDING', total: 150000, payUrl: 'https://pay.test/x', payment: { type: 'REDIRECT', url: 'https://pay.test/x' } });
+    // Token halaman bayar: dikembalikan ke pembeli, hanya hash-nya yang disimpan
+    expect(res.viewToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(data.viewTokenHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(data.viewTokenHash).not.toContain(res.viewToken);
     const saved = s.prisma.payment.update.mock.calls[0][0];
     expect(saved).toMatchObject({ where: { id: 'pay-1' }, data: { payUrl: 'https://pay.test/x', providerRef: 'tok' } });
     expect(decryptJson(saved.data.rawResponse)).toEqual({ ok: 1 }); // respons DOKU disimpan terenkripsi
+  });
+
+  it('metode bayar dipilih di situs: DOKU hanya diberi metode itu; metode di luar daftar → 400 tanpa membuat order', async () => {
+    const s = setup();
+    await s.service.checkout({ ...dto, paymentMethod: 'VIRTUAL_ACCOUNT_BCA' });
+    expect(s.doku.createCheckout.mock.calls[0][0].methods).toEqual(['VIRTUAL_ACCOUNT_BCA']);
+    expect(s.prisma.order.create.mock.calls[0][0].data.payments.create.method).toBe('VIRTUAL_ACCOUNT_BCA');
+    await expect(s.service.checkout({ ...dto, paymentMethod: 'PEER_TO_PEER_KREDIVO' })).rejects.toThrow('Metode bayar tidak tersedia');
+    await expect(s.service.checkout({ ...dto, paymentMethod: 'QRIS' })).rejects.toThrow('Metode bayar tidak tersedia'); // QRIS belum aktif (bawaan)
+    expect(s.prisma.order.create).toHaveBeenCalledOnce();
+  });
+
+  it('tanpa metode: DOKU menampilkan semua metode (perilaku lama)', async () => {
+    const s = setup();
+    await s.service.checkout(dto);
+    expect(s.doku.createCheckout.mock.calls[0][0].methods).toBeUndefined();
   });
 
   it('nomor HP pembeli disimpan terenkripsi; DOKU tetap menerima nomor asli', async () => {
@@ -274,7 +294,7 @@ describe('OrdersService.handleNotification', () => {
     const s = withPayment();
     const fulfill = vi.spyOn(s.service, 'fulfill').mockResolvedValue(true);
     await expect(s.service.handleNotification('rid', payload({ amount }), true)).resolves.toEqual({ fulfilled: true });
-    expect(fulfill).toHaveBeenCalledWith('o1', { method: 'VIRTUAL_ACCOUNT_BCA', raw: expect.any(Object) });
+    expect(fulfill).toHaveBeenCalledWith('o1', { method: 'VIRTUAL_ACCOUNT_BCA', raw: expect.any(Object), invoiceNo: 'INV-1' });
   });
 
   it('SUCCESS untuk order yang sudah dipenuhi melaporkan fulfilled: false', async () => {
@@ -419,7 +439,7 @@ describe('OrdersService.fulfill', () => {
 describe('OrdersService.reconcile & refund', () => {
   function withOrder() {
     const s = setup();
-    s.prisma.order.findUniqueOrThrow.mockResolvedValue({ id: 'o1', orderNo: 'INV-1', status: 'PENDING', payments: [{ invoiceNo: 'INV-1', amount: 150000 }] });
+    s.prisma.order.findUniqueOrThrow.mockResolvedValue({ id: 'o1', orderNo: 'INV-1', status: 'PENDING', payments: [{ invoiceNo: 'INV-1', amount: 150000, status: 'PENDING', payUrl: 'https://pay.test/x' }] });
     return s;
   }
 

@@ -19,4 +19,14 @@ export class CheckoutDto {
   @IsString() @MaxLength(120) buyerName: string;
   @IsOptional() @Matches(/^\+?[0-9]{8,15}$/) buyerPhone?: string;
   @IsOptional() @IsString() @MaxLength(50) couponCode?: string;
+  /** Kode dari GET /api/payment-methods. Kosong = pembeli memilih di halaman DOKU. */
+  @IsOptional() @Matches(/^[A-Z0-9_]{2,40}$/) paymentMethod?: string;
+}
+
+export class ViewTokenQuery {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{20,64}$/) token: string;
+}
+
+export class ChangePaymentMethodDto extends ViewTokenQuery {
+  @Matches(/^[A-Z0-9_]{2,40}$/) paymentMethod: string;
 }

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { AuthService } from '../auth/auth.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { frontendUrl } from '../common/urls.js';
@@ -12,6 +12,7 @@ import { DokuClient } from './doku.client.js';
 import type { CheckoutDto } from './payments.dto.js';
 import { encryptField, encryptJson } from '../common/field-crypto.js';
 import { sealedPayload } from './webhook-payload.js';
+import { enabledPaymentMethods } from './payment-methods.js';
 
 const DUE_MINUTES = 60;
 
@@ -20,6 +21,17 @@ const newOrderNo = () => {
   const d = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   return `INV${d}${randomBytes(5).toString('hex').toUpperCase()}`;
 };
+
+const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+
+/** Line item DOKU: total harus sama dengan nominal tagihan (diskon dilebur ke satu baris). */
+export const lineItemsFor = (title: string, plan: { name: string; price: number }, discount: number, total: number) =>
+  discount ? [{ name: `${title} ${plan.name} setelah diskon`, price: total, quantity: 1 }] : [{ name: `${title} ${plan.name}`, price: plan.price, quantity: 1 }];
+
+/** Instruksi bayar untuk frontend. Saat ini selalu REDIRECT ke halaman DOKU (langsung ke metode yang dipilih). */
+export function paymentInstruction(p: { method: string | null; payUrl: string | null; expiresAt: Date | null }) {
+  return p.payUrl ? { type: 'REDIRECT' as const, method: p.method, url: p.payUrl, expiresAt: p.expiresAt } : null;
+}
 
 @Injectable()
 export class OrdersService {
@@ -65,6 +77,7 @@ export class OrdersService {
   // ───────── Checkout ─────────
   async checkout(dto: CheckoutDto) {
     const email = dto.buyerEmail.trim().toLowerCase();
+    const method = this.assertMethod(dto.paymentMethod);
     const { product, plan, coupon, subtotal, discount, total } = await this.quote(dto);
 
     // Sudah punya akses dengan tier setara/lebih tinggi → jangan ditagih lagi
@@ -75,14 +88,16 @@ export class OrdersService {
 
     const orderNo = newOrderNo();
     const expiresAt = new Date(Date.now() + DUE_MINUTES * 60_000);
+    // Rahasia halaman bayar: membuka instruksi bayar / ganti metode tanpa login (hanya hash yang disimpan)
+    const viewToken = randomBytes(24).toString('base64url');
     const user = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
 
     const order = await this.prisma.order.create({
       data: {
         orderNo, userId: user?.id, buyerEmail: email, buyerName: dto.buyerName.trim(), buyerPhone: encryptField(dto.buyerPhone),
-        subtotal, discount, total, couponId: coupon?.id, expiresAt,
+        subtotal, discount, total, couponId: coupon?.id, expiresAt, viewTokenHash: sha256(viewToken),
         items: { create: { productId: product.id, planId: plan.id, planCode: plan.code, tier: plan.tier, unitPrice: plan.price } },
-        payments: { create: { invoiceNo: orderNo, amount: total, expiresAt } },
+        payments: { create: { invoiceNo: orderNo, amount: total, expiresAt, method } },
       },
       include: { payments: true },
     });
@@ -91,26 +106,16 @@ export class OrdersService {
     // Gratis (mis. kupon 100%) → langsung dipenuhi tanpa DOKU
     if (total === 0) {
       await this.fulfill(order.id, { method: 'FREE' });
-      return { orderNo, status: 'PAID' as const, total, payUrl: null };
+      return { orderNo, status: 'PAID' as const, total, expiresAt, viewToken, payUrl: null, payment: null };
     }
 
     try {
-      const res = await this.doku.createCheckout({
-        invoiceNumber: payment.invoiceNo,
-        amount: total,
-        dueMinutes: DUE_MINUTES,
-        callbackUrl: `${this.config.get<string>('CHECKOUT_RETURN_URL')?.trim() || frontendUrl(this.config)}?order=${orderNo}`,
-        notificationUrl: this.notificationUrl(),
-        customer: { name: order.buyerName, email, phone: dto.buyerPhone },
-        lineItems: discount
-          ? [{ name: `${product.title} ${plan.name} setelah diskon`, price: total, quantity: 1 }]
-          : [{ name: `${product.title} ${plan.name}`, price: plan.price, quantity: 1 }],
-      });
-      await this.prisma.payment.update({
-        where: { id: payment.id },
-        data: { payUrl: res.url, providerRef: res.tokenId, rawResponse: encryptJson(res.raw) },
-      });
-      return { orderNo, status: 'PENDING' as const, total, payUrl: res.url };
+      const paid = await this.startDokuPayment(
+        { ...order, phone: dto.buyerPhone ?? null, lineItems: lineItemsFor(product.title, plan, discount, total) },
+        { ...payment, method: method ?? null },
+        DUE_MINUTES,
+      );
+      return { orderNo, status: 'PENDING' as const, total, expiresAt, viewToken, payUrl: paid.payUrl, payment: paymentInstruction(paid) };
     } catch (e) {
       await this.prisma.$transaction([
         this.prisma.payment.update({ where: { id: payment.id }, data: { status: 'FAILED' } }),
@@ -118,6 +123,37 @@ export class OrdersService {
       ]);
       throw e;
     }
+  }
+
+  /** Kode metode harus salah satu yang ditawarkan (GET /api/payment-methods); kosong = pilih di halaman DOKU. */
+  assertMethod(code?: string) {
+    if (!code) return undefined;
+    if (!enabledPaymentMethods(this.config).some((m) => m.code === code)) {
+      throw new BadRequestException('Metode bayar tidak tersedia. Pilih dari daftar metode bayar.');
+    }
+    return code;
+  }
+
+  /** Membuat halaman bayar DOKU untuk satu Payment (metode yang dipilih saja, atau semua metode). */
+  async startDokuPayment(
+    order: { orderNo: string; buyerName: string; buyerEmail: string; total: number; phone: string | null; lineItems: { name: string; price: number; quantity: number }[] },
+    payment: { id: string; invoiceNo: string; method: string | null; expiresAt: Date | null },
+    dueMinutes: number,
+  ) {
+    const res = await this.doku.createCheckout({
+      invoiceNumber: payment.invoiceNo,
+      amount: order.total,
+      dueMinutes,
+      callbackUrl: `${this.config.get<string>('CHECKOUT_RETURN_URL')?.trim() || frontendUrl(this.config)}?order=${order.orderNo}`,
+      notificationUrl: this.notificationUrl(),
+      customer: { name: order.buyerName, email: order.buyerEmail, phone: order.phone },
+      lineItems: order.lineItems,
+      methods: payment.method ? [payment.method] : undefined,
+    });
+    return this.prisma.payment.update({
+      where: { id: payment.id },
+      data: { payUrl: res.url, providerRef: res.tokenId, rawResponse: encryptJson(res.raw) },
+    });
   }
 
   /** Hanya dikirim bila APP_URL publik (https); DOKU menolak URL notifikasi yang tidak bisa dijangkau. */
@@ -184,7 +220,7 @@ export class OrdersService {
       result = { ignored: 'amount-mismatch' };
     } else if (status === 'SUCCESS') {
       // false = order sudah dipenuhi sebelumnya (notifikasi berulang dengan Request-Id lain)
-      result = { fulfilled: await this.fulfill(payment.orderId, { method: payload?.channel?.id ?? payload?.service?.id, raw: payload }) };
+      result = { fulfilled: await this.fulfill(payment.orderId, { method: payload?.channel?.id ?? payload?.service?.id, raw: payload, invoiceNo: payment.invoiceNo }) };
     } else if (status === 'EXPIRED') {
       await this.markExpired(payment.orderId);
       result = { status };
@@ -203,16 +239,21 @@ export class OrdersService {
 
   /** Cek status langsung ke DOKU (untuk admin, bila notifikasi tidak sampai). */
   async reconcile(orderId: string) {
-    const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: true } });
-    const payment = order.payments.at(-1);
-    if (!payment) throw new NotFoundException('Order tanpa pembayaran.');
-    const res = await this.doku.checkStatus(payment.invoiceNo);
-    const status = String(res?.transaction?.status ?? '').toUpperCase();
-    if (status === 'SUCCESS' && Number(res?.order?.amount) === payment.amount) {
-      await this.fulfill(order.id, { method: res?.channel?.id, raw: res });
-    } else if (status === 'EXPIRED') {
-      await this.markExpired(order.id);
+    const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: { orderBy: { createdAt: 'desc' } } } });
+    if (!order.payments.length) throw new NotFoundException('Order tanpa pembayaran.');
+    // Pembeli bisa mengganti metode: cek setiap percobaan (terbaru dulu); yang lunas memenuhi order
+    let status = '';
+    for (const payment of order.payments.filter((p) => p.status !== 'SUCCESS' && p.payUrl)) {
+      const res = await this.doku.checkStatus(payment.invoiceNo);
+      const s = String(res?.transaction?.status ?? '').toUpperCase();
+      status ||= s;
+      if (s === 'SUCCESS' && Number(res?.order?.amount) === payment.amount) {
+        await this.fulfill(order.id, { method: res?.channel?.id, raw: res, invoiceNo: payment.invoiceNo });
+        status = s;
+        break;
+      }
     }
+    if (status === 'EXPIRED') await this.markExpired(order.id);
     return { dokuStatus: status, order: await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { orderNo: true, status: true } }) };
   }
 
@@ -222,7 +263,7 @@ export class OrdersService {
    * rekonsiliasi bersamaan tidak memberi akses dua kali. Order EXPIRED/FAILED ikut diklaim: bila DOKU
    * melaporkan SUCCESS, uangnya sudah diterima dan pembeli tetap berhak atas aksesnya.
    */
-  async fulfill(orderId: string, info: { method?: string; raw?: unknown }) {
+  async fulfill(orderId: string, info: { method?: string; raw?: unknown; invoiceNo?: string }) {
     const outcome = await this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const claimed = await tx.order.updateMany({
@@ -232,10 +273,14 @@ export class OrdersService {
       if (claimed.count === 0) return null;
 
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { product: true, plan: true } } } });
-      await tx.payment.updateMany({
-        where: { orderId, status: { not: 'SUCCESS' } },
-        data: { status: 'SUCCESS', paidAt: now, method: info.method, ...(info.raw ? { rawResponse: encryptJson(info.raw) } : {}) },
-      });
+      const paidData = { status: 'SUCCESS' as const, paidAt: now, method: info.method, ...(info.raw ? { rawResponse: encryptJson(info.raw) } : {}) };
+      if (info.invoiceNo) {
+        // Hanya invoice yang benar-benar dibayar yang lunas; percobaan lain (pembeli ganti metode) ditutup
+        await tx.payment.update({ where: { invoiceNo: info.invoiceNo }, data: paidData });
+        await tx.payment.updateMany({ where: { orderId, status: 'PENDING', invoiceNo: { not: info.invoiceNo } }, data: { status: 'EXPIRED' } });
+      } else {
+        await tx.payment.updateMany({ where: { orderId, status: { not: 'SUCCESS' } }, data: paidData });
+      }
 
       let user = await tx.user.findUnique({ where: { email: order.buyerEmail } });
       let isNewUser = false;

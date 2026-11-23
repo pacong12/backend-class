@@ -23,7 +23,7 @@ export interface TestApp {
   /** Email yang "terkirim" selama tes */
   mails: { to: string; msg: MailMessage }[];
   /** Panggilan checkout ke DOKU (dipalsukan) */
-  dokuCheckouts: { invoiceNumber: string; amount: number }[];
+  dokuCheckouts: { invoiceNumber: string; amount: number; methods?: string[]; dueMinutes: number }[];
   close: () => Promise<void>;
 }
 
@@ -40,7 +40,7 @@ export async function createTestApp(): Promise<TestApp> {
   mail.send = async (to: string, msg: MailMessage) => (mails.push({ to, msg }), true);
   const doku = app.get(DokuClient);
   doku.createCheckout = async (i) => {
-    dokuCheckouts.push({ invoiceNumber: i.invoiceNumber, amount: i.amount });
+    dokuCheckouts.push({ invoiceNumber: i.invoiceNumber, amount: i.amount, methods: i.methods, dueMinutes: i.dueMinutes });
     return { url: `https://doku.test/pay/${i.invoiceNumber}`, tokenId: `tok-${i.invoiceNumber}`, raw: { ok: true } };
   };
 
