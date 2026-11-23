@@ -156,7 +156,8 @@ potongan kode, 2 modul pertama preview, Lambda & proyek akhir khusus Pro, prompt
 
 **Seed:** `npm run seed:library` mengisi kelas-demo dengan resep gaya dari file `.md` milik pemilik (folder
 `STYLE_SEED_DIR`, bawaan folder di atas `kelas-api`; tidak disimpan di repo) dan contoh kamus istilah, tanpa
-menyentuh order/akses/progres. `seed-assets/` (aset berbayar, mis. sampel SFX) juga lokal saja.
+menyentuh order/akses/progres. Seed ini juga membuat unduhan **Sampel SFX**: folder
+`seed-assets/sampel-sfx-ngedit` (lokal saja, tidak di-commit; `SEED_ASSETS_DIR`) di-zip dan diunggah ke R2 bila R2 diatur.
 
 ## Pembayaran (pilih metode di situs)
 
