@@ -210,6 +210,9 @@ model MediaAsset {
   lessons       Lesson[]
   downloads     Download[]
   styleEntries  StyleEntry[]
+
+  // Pembersih upload batal (harian)
+  @@index([provider, createdAt])
 }
 
 model Module {
@@ -456,6 +459,14 @@ model Order {
 
   @@index([userId])
   @@index([buyerEmail])
+  // Job penutup order kedaluwarsa (setiap 10 menit)
+  @@index([status, expiresAt])
+  // Statistik & grafik penjualan
+  @@index([status, paidAt])
+  // Kuota kupon saat checkout
+  @@index([couponId, status])
+  // Daftar order admin (terbaru dulu)
+  @@index([createdAt])
 }
 
 model OrderItem {
@@ -522,6 +533,8 @@ model AuditLog {
 
   @@index([actorId])
   @@index([targetType, targetId])
+  // Daftar audit log (terbaru dulu)
+  @@index([createdAt])
 }
 
 // ───────── Batas percobaan login per email ─────────
