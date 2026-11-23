@@ -51,14 +51,30 @@ export class AuthService {
       where: { refreshTokenHash: sha256(refreshToken) },
       include: { user: true },
     });
-    if (!session || session.revokedAt || session.expiresAt < new Date() || !session.user.isActive) {
+    if (!session || session.expiresAt < new Date() || !session.user.isActive) {
       throw new UnauthorizedException('Sesi sudah habis.');
     }
-    // Rotasi: token lama dicabut, token baru diterbitkan. Klaim bersyarat (revokedAt masih null):
-    // bila token yang sama dipakai bersamaan, hanya satu request yang mendapat sesi baru.
-    const claimed = await this.prisma.session.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: new Date() } });
-    if (claimed.count === 0) throw new UnauthorizedException('Sesi sudah habis.');
+    if (!session.revokedAt) {
+      // Rotasi: token lama dicabut (ditandai rotatedAt), token baru diterbitkan
+      const now = new Date();
+      const claimed = await this.prisma.session.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: now, rotatedAt: now } });
+      if (claimed.count === 1) return this.issueTokens(session.userId, session.user.role, meta);
+    }
+    // Token sudah dirotasi (mis. refresh bersamaan dari dua tab, atau respons sebelumnya tidak sampai ke
+    // browser): masih diterima sebentar. Token yang dicabut karena logout, ganti password, atau
+    // dinonaktifkan admin (tanpa rotatedAt, atau sebelum credentialsChangedAt) tetap ditolak.
+    const current = await this.prisma.session.findUnique({ where: { id: session.id }, select: { rotatedAt: true } });
+    if (!this.withinRotationGrace(current?.rotatedAt ?? null, session.user.credentialsChangedAt)) {
+      throw new UnauthorizedException('Sesi sudah habis.');
+    }
     return this.issueTokens(session.userId, session.user.role, meta);
+  }
+
+  private withinRotationGrace(rotatedAt: Date | null, credentialsChangedAt: Date | null) {
+    if (!rotatedAt) return false;
+    if (credentialsChangedAt && credentialsChangedAt >= rotatedAt) return false;
+    const graceMs = Number(this.config.get('REFRESH_REUSE_GRACE_SEC') ?? 30) * 1000;
+    return Date.now() - rotatedAt.getTime() <= graceMs;
   }
 
   async logout(refreshToken: string) {

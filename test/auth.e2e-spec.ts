@@ -34,23 +34,38 @@ describe('Login & sesi (refresh token di cookie httpOnly)', () => {
     expect(me.body.email).toBe(email('me'));
   });
 
-  it('refresh merotasi cookie; cookie lama langsung tidak berlaku; logout mencabut sesi', async () => {
-    await createUser(t, 'rotasi');
+  const cookieOf = (r: { headers: Record<string, unknown> }) =>
+    (r.headers['set-cookie'] as string[]).find((c) => c.startsWith('refresh_token='))!.split(';')[0];
+
+  it('refresh merotasi cookie; cookie lama masih diterima 30 detik lalu tidak berlaku; logout mencabut sesi', async () => {
+    const u = await createUser(t, 'rotasi');
     const { cookie: c1 } = await login(t, email('rotasi'));
-    const r = await t.http().post('/api/auth/refresh').set('Cookie', c1).expect(200);
-    const c2 = (r.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('refresh_token='))!.split(';')[0];
+    const c2 = cookieOf(await t.http().post('/api/auth/refresh').set('Cookie', c1).expect(200));
     expect(c2).not.toBe(c1);
+    // Masa tenggang: respons sebelumnya tidak sampai / tab lain → cookie lama masih bisa dipakai
+    await t.http().post('/api/auth/refresh').set('Cookie', c1).expect(200);
+    // Setelah 30 detik tidak berlaku lagi
+    await t.prisma.session.updateMany({ where: { userId: u.id, rotatedAt: { not: null } }, data: { rotatedAt: new Date(Date.now() - 31_000) } });
     await t.http().post('/api/auth/refresh').set('Cookie', c1).expect(401);
     await t.http().post('/api/auth/logout').set('Cookie', c2).expect(204);
-    await t.http().post('/api/auth/refresh').set('Cookie', c2).expect(401);
+    await t.http().post('/api/auth/refresh').set('Cookie', c2).expect(401); // logout bukan rotasi: tanpa masa tenggang
   });
 
-  it('refresh token yang sama dipakai bersamaan → hanya satu sesi baru', async () => {
-    const u = await createUser(t, 'balapan');
+  it('refresh bersamaan dengan cookie yang sama (beberapa tab) → semua berhasil, tidak ada yang ter-logout', async () => {
+    await createUser(t, 'balapan');
     const { cookie } = await login(t, email('balapan'));
-    const results = await Promise.all(Array.from({ length: 10 }, () => t.http().post('/api/auth/refresh').set('Cookie', cookie)));
-    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
-    expect(await t.prisma.session.count({ where: { userId: u.id, revokedAt: null } })).toBe(1);
+    const results = await Promise.all(Array.from({ length: 5 }, () => t.http().post('/api/auth/refresh').set('Cookie', cookie)));
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+  });
+
+  it('ganti password sesaat setelah rotasi: cookie lama tidak bisa dipakai lewat masa tenggang', async () => {
+    await createUser(t, 'tenggang-pw');
+    const { cookie: c1 } = await login(t, email('tenggang-pw'));
+    const c2 = cookieOf(await t.http().post('/api/auth/refresh').set('Cookie', c1).expect(200));
+    const { token } = await login(t, email('tenggang-pw'));
+    await t.http().post('/api/auth/change-password').set('Authorization', `Bearer ${token}`).send({ currentPassword: PASSWORD, newPassword: randomPassword() }).expect(204);
+    await t.http().post('/api/auth/refresh').set('Cookie', c1).expect(401);
+    await t.http().post('/api/auth/refresh').set('Cookie', c2).expect(401);
   });
 });
 

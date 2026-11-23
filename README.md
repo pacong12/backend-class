@@ -83,6 +83,11 @@ const { accessToken, expiresIn } = await fetch(`${API}/api/auth/login`, {
 - Cookie: `HttpOnly; Secure (produksi); SameSite=Strict; Path=/api/auth`. Frontend dan API harus satu
   situs (mis. `kelas.domain.com` & `api.domain.com`), dan origin frontend terdaftar di `FRONTEND_URL`.
 - Klien non-browser (mis. aplikasi mobile) boleh mengirim `refreshToken` di body `/auth/refresh` & `/auth/logout`.
+- Sesi login berlaku `REFRESH_TTL_DAYS` (30 hari) dan diperpanjang setiap refresh; access token 15 menit.
+  Refresh token dirotasi setiap dipakai, tetapi token yang baru dirotasi masih diterima selama
+  `REFRESH_REUSE_GRACE_SEC` (30 detik): refresh bersamaan dari beberapa tab, atau respons yang tidak
+  sampai ke browser, tidak membuat pengguna ter-logout. Token yang dicabut karena logout, ganti
+  password, atau dinonaktifkan admin tidak mendapat masa tenggang.
 
 ## Respons & error
 
