@@ -2,6 +2,7 @@ import { BadGatewayException, GatewayTimeoutException, Injectable, Logger } from
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { describeError } from '../common/errors.js';
+import { DOKU_PAYMENT_METHODS } from './doku-methods.js';
 
 /** Header keamanan DOKU (non-SNAP). */
 export interface DokuHeaders {
@@ -49,6 +50,16 @@ export class DokuClient {
   static customerName(name: string) {
     const clean = name.normalize('NFKD').replace(/[^A-Za-z ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 255);
     return clean || 'Pembeli';
+  }
+
+  /** Nama item tanpa simbol (syarat Kartu Kredit Indonesia), maks 255. */
+  static itemName(name: string) {
+    return name.normalize('NFKD').replace(/[^A-Za-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 255) || 'Kelas online';
+  }
+
+  /** Id pelanggan dari email: stabil antar pembelian, tidak memuat email itu sendiri. */
+  static customerId(email: string) {
+    return createHash('sha256').update(email.trim().toLowerCase()).digest('hex').slice(0, 32);
   }
 
   /** DOKU: customer.phone berformat {kode negara}{nomor}, mis. 6281122334455, maks 16. */
@@ -107,10 +118,13 @@ export class DokuClient {
         currency: 'IDR',
         callback_url: i.callbackUrl,
         auto_redirect: true,
-        line_items: i.lineItems,
+        language: 'ID',
+        line_items: i.lineItems.map((l) => ({ ...l, name: DokuClient.itemName(l.name) })),
       },
-      payment: { payment_due_date: i.dueMinutes },
+      payment: { payment_due_date: i.dueMinutes, payment_method_types: [...DOKU_PAYMENT_METHODS] },
       customer: {
+        // Id pelanggan stabil (bukan data pribadi) untuk metode yang menyimpan kartu/akun pembeli (direct debit, kartu kredit)
+        id: DokuClient.customerId(i.customer.email),
         name: DokuClient.customerName(i.customer.name),
         email: i.customer.email,
         ...(i.customer.phone ? { phone: DokuClient.phone(i.customer.phone) } : {}),

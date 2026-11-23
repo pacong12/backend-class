@@ -15,9 +15,10 @@ import { sealedPayload } from './webhook-payload.js';
 
 const DUE_MINUTES = 60;
 
+/** Mis. INV20261123A1B2C3D4E5: tanpa simbol (syarat Kartu Kredit Indonesia), 21 karakter (kartu kredit maks 30). */
 const newOrderNo = () => {
   const d = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  return `INV-${d}-${randomBytes(5).toString('hex').toUpperCase()}`;
+  return `INV${d}${randomBytes(5).toString('hex').toUpperCase()}`;
 };
 
 @Injectable()
@@ -102,8 +103,8 @@ export class OrdersService {
         notificationUrl: this.notificationUrl(),
         customer: { name: order.buyerName, email, phone: dto.buyerPhone },
         lineItems: discount
-          ? [{ name: `${product.title} - ${plan.name} (setelah diskon)`, price: total, quantity: 1 }]
-          : [{ name: `${product.title} - ${plan.name}`, price: plan.price, quantity: 1 }],
+          ? [{ name: `${product.title} ${plan.name} setelah diskon`, price: total, quantity: 1 }]
+          : [{ name: `${product.title} ${plan.name}`, price: plan.price, quantity: 1 }],
       });
       await this.prisma.payment.update({
         where: { id: payment.id },

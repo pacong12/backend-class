@@ -1,5 +1,6 @@
 import { BadGatewayException, GatewayTimeoutException } from '@nestjs/common';
 import { DokuClient } from './doku.client.js';
+import { DOKU_PAYMENT_METHODS } from './doku-methods.js';
 
 // Vektor uji dihitung dengan implementasi Python terpisah (hmac + hashlib), bukan dengan kode ini sendiri.
 const SECRET = 'SK-test-secret';
@@ -128,6 +129,18 @@ describe('DokuClient – request ke DOKU', () => {
     lineItems: [{ name: 'Kelas', price: 150000, quantity: 1 }],
   };
 
+  it('metode bayar: semua kecuali PayLater, termasuk QRIS', () => {
+    expect(DOKU_PAYMENT_METHODS).toContain('QRIS');
+    expect(DOKU_PAYMENT_METHODS.filter((m) => m.startsWith('PEER_TO_PEER'))).toEqual([]);
+    expect(new Set(DOKU_PAYMENT_METHODS).size).toBe(DOKU_PAYMENT_METHODS.length);
+  });
+
+  it('nama item tanpa simbol; id pelanggan stabil per email (huruf besar/spasi diabaikan)', () => {
+    expect(DokuClient.itemName('Kelas: Editing & AI - Pro (setelah diskon)')).toBe('Kelas Editing AI Pro setelah diskon');
+    expect(DokuClient.customerId(' Budi@A.com ')).toBe(DokuClient.customerId('budi@a.com'));
+    expect(DokuClient.customerId('budi@a.com')).not.toBe(DokuClient.customerId('ani@a.com'));
+  });
+
   it('createCheckout mengirim body sesuai spesifikasi dan signature yang bisa diverifikasi', async () => {
     fetchMock.mockResolvedValue(ok({ response: { payment: { url: 'https://pay.test/x', token_id: 'tok' } } }));
     const res = await client().createCheckout({ ...input, notificationUrl: 'https://api.kelas.test/api/payments/doku/notify' });
@@ -146,8 +159,10 @@ describe('DokuClient – request ke DOKU', () => {
     const body = JSON.parse(init.body);
     expect(body.order).toMatchObject({ amount: 150000, invoice_number: 'INV-1', currency: 'IDR', auto_redirect: true });
     expect(body.order.line_items.reduce((s: number, i: any) => s + i.price * i.quantity, 0)).toBe(body.order.amount);
-    expect(body.payment).toEqual({ payment_due_date: 60 });
-    expect(body.customer).toEqual({ name: 'Budi', email: 'b@a.com', phone: '6281234567890' });
+    expect(body.payment).toEqual({ payment_due_date: 60, payment_method_types: [...DOKU_PAYMENT_METHODS] });
+    expect(body.order.language).toBe('ID');
+    expect(body.customer).toEqual({ id: expect.stringMatching(/^[0-9a-f]{32}$/), name: 'Budi', email: 'b@a.com', phone: '6281234567890' });
+    expect(body.customer.id).not.toContain('b@a.com');
     expect(body.additional_info).toEqual({ override_notification_url: 'https://api.kelas.test/api/payments/doku/notify' });
   });
 

@@ -80,7 +80,7 @@ describe('OrdersService.checkout', () => {
 
     const data = s.prisma.order.create.mock.calls[0][0].data;
     expect(data).toMatchObject({ buyerEmail: 'budi@contoh.com', buyerName: 'Budi', subtotal: 150000, discount: 0, total: 150000 });
-    expect(data.orderNo).toMatch(/^INV-\d{8}-[0-9A-F]{10}$/);
+    expect(data.orderNo).toMatch(/^INV\d{8}[0-9A-F]{10}$/); // tanpa simbol, 21 karakter
     expect(data.orderNo.length).toBeLessThanOrEqual(30); // batas invoice_number bila kartu kredit aktif
     expect(data.items.create).toMatchObject({ planId: 'plan-1', planCode: 'standar', tier: 1, unitPrice: 150000 });
     expect(data.payments.create).toMatchObject({ invoiceNo: data.orderNo, amount: 150000 });
@@ -123,7 +123,7 @@ describe('OrdersService.checkout', () => {
   it('callback memakai FRONTEND_URL bila CHECKOUT_RETURN_URL kosong', async () => {
     const s = setup({ CHECKOUT_RETURN_URL: '' });
     await s.service.checkout(dto);
-    expect(s.doku.createCheckout.mock.calls[0][0].callbackUrl).toMatch(/^https:\/\/kelas\.test\?order=INV-/);
+    expect(s.doku.createCheckout.mock.calls[0][0].callbackUrl).toMatch(/^https:\/\/kelas\.test\?order=INV\d{8}/);
   });
 
   it.each([
