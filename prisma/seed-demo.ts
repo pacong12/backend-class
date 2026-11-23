@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import * as argon2 from 'argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
+import { seedLibrary } from './seed-library.js';
 
 if (process.env.NODE_ENV === 'production') throw new Error('seed:demo tidak boleh dijalankan di produksi.');
 
@@ -27,6 +28,7 @@ if (old) await prisma.product.delete({ where: { id: old.id } }); // modul, lesso
 await prisma.user.deleteMany({ where: { email: { in: MEMBERS.map((m) => m.email) } } });
 await prisma.coupon.deleteMany({ where: { code: 'DEMO10' } });
 await prisma.mediaAsset.deleteMany({ where: { ref: { startsWith: 'demo/' } } });
+await prisma.mediaAsset.deleteMany({ where: { provider: 'YOUTUBE', filename: 'demo-gaya' } });
 
 // ── Media (referensi contoh; video Bunny = id embed, file = R2) ──
 const video = (ref: string, durationSec: number) => prisma.mediaAsset.create({ data: { kind: 'VIDEO', provider: 'BUNNY', ref: `demo/${ref}`, durationSec } });
@@ -42,6 +44,7 @@ const product = await prisma.product.create({
     title: 'Kelas Demo: Editing Video dengan AI',
     description: 'Kelas contoh untuk pengembangan. Belajar alur editing dari nol sampai siap unggah.',
     compareAtPrice: 299_000,
+    brandProfileEnabled: true, // form "Brand kamu"
     isPublished: true,
     plans: {
       create: [
@@ -108,13 +111,7 @@ await prisma.prompt.createMany({
 // ── Unduhan, lembar gaya, checklist ──
 const grp = await prisma.downloadGroup.create({ data: { productId: product.id, name: 'Aset', position: 1 } });
 await prisma.download.create({ data: { groupId: grp.id, assetId: presetFile.id, title: 'Preset warna', description: 'Butuh R2 terkonfigurasi untuk diunduh.', position: 1, isPublished: true } });
-const sheet = await prisma.styleSheet.create({ data: { productId: product.id, title: 'Gaya editing populer', position: 1, isPublished: true } });
-await prisma.styleEntry.createMany({
-  data: [
-    { sheetId: sheet.id, name: 'Vlog hangat', promptText: 'warna hangat, potongan cepat, teks besar', settings: { temperature: 12, cutPerMinute: 18 }, tags: ['vlog'], position: 1 },
-    { sheetId: sheet.id, name: 'Sinematik', promptText: 'kontras rendah, letterbox, transisi lambat', settings: { contrast: -10, letterbox: true }, tags: ['film'], position: 2 },
-  ],
-});
+await seedLibrary(prisma, product.id); // perpustakaan gaya & kamus istilah
 await prisma.checklistItem.createMany({
   data: [
     { productId: product.id, label: 'Tonton lesson pembuka', position: 1, lessonId: intro.id },
