@@ -27,6 +27,10 @@ export class ViewTokenQuery {
   @IsString() @Matches(/^[A-Za-z0-9_-]{20,64}$/) token: string;
 }
 
+export class PaymentMethodDto {
+  @Matches(/^[A-Z0-9_]{2,40}$/) paymentMethod: string;
+}
+
 export class ChangePaymentMethodDto extends ViewTokenQuery {
   @Matches(/^[A-Z0-9_]{2,40}$/) paymentMethod: string;
 }
