@@ -30,7 +30,7 @@ export class JwtAuthGuard implements CanActivate {
     // Role dan status dibaca dari DB supaya akun yang dinonaktifkan langsung tertolak
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, email: true, role: true, isActive: true, credentialsChangedAt: true },
+      select: { id: true, email: true, role: true, isActive: true, credentialsChangedAt: true, emailVerifiedAt: true },
     });
     if (!user || !user.isActive) throw new UnauthorizedException();
     // Token yang terbit sebelum password diganti / sesi dicabut paksa tidak berlaku lagi (tanpa menunggu
@@ -39,7 +39,7 @@ export class JwtAuthGuard implements CanActivate {
     if (user.credentialsChangedAt && issuedAtMs < user.credentialsChangedAt.getTime()) {
       throw new UnauthorizedException();
     }
-    req.user = { id: user.id, email: user.email, role: user.role };
+    req.user = { id: user.id, email: user.email, role: user.role, emailVerified: !!user.emailVerifiedAt };
     setRequestUser(user.id);
     return true;
   }

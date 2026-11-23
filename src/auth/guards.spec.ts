@@ -58,7 +58,7 @@ describe('JwtAuthGuard', () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'u1', email: 'a@a.com', role: 'USER', isActive: true });
     const req: any = { headers: { authorization: 'Bearer x' } };
     await expect(guard.canActivate(httpContext(req))).resolves.toBe(true);
-    expect(req.user).toEqual({ id: 'u1', email: 'a@a.com', role: 'USER' });
+    expect(req.user).toEqual({ id: 'u1', email: 'a@a.com', role: 'USER', emailVerified: false });
   });
 });
 

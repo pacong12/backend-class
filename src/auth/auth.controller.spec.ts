@@ -63,10 +63,16 @@ describe('Akun member (AuthController + AccountService)', () => {
       payments: payment ? [{ payUrl: 'https://pay.test/x', method: null, expiresAt: new Date(Date.now() + 60_000), ...payment }] : [],
     });
 
-    it('mencari order milik user atau dibeli dengan email user (sebelum akun dibuat)', async () => {
+    it('email terverifikasi: order milik akun + order tamu dengan email yang sama (dibeli sebelum akun dibuat)', async () => {
       const { account, prisma } = setup();
-      await account.orders(user);
+      await account.orders({ ...user, emailVerified: true });
       expect(prisma.order.findMany.mock.calls[0][0].where).toEqual({ OR: [{ userId: 'u1' }, { buyerEmail: 'budi@a.com' }] });
+    });
+
+    it('email belum terverifikasi: hanya order milik akun (pendaftar email orang lain tidak melihat order pemiliknya)', async () => {
+      const { account, prisma } = setup();
+      await account.orders({ ...user, emailVerified: false });
+      expect(prisma.order.findMany.mock.calls[0][0].where).toEqual({ OR: [{ userId: 'u1' }] });
     });
 
     it('link bayar hanya untuk order PENDING yang belum kedaluwarsa', async () => {

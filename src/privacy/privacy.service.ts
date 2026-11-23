@@ -6,6 +6,7 @@ import { MailService } from '../mail/mail.service.js';
 import { accountDeleted } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { decryptProps } from '../common/field-crypto.js';
+import { ownedOrdersWhere } from '../common/decorators.js';
 
 /** Email pengganti setelah anonimisasi: unik per akun dan tidak bisa menerima email (.invalid, RFC 2606). */
 export const anonymizedEmail = (userId: string) => `deleted+${userId}@deleted.invalid`;
@@ -31,7 +32,7 @@ export class PrivacyService {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
-        id: true, email: true, name: true, phone: true, role: true, createdAt: true, lastLoginAt: true,
+        id: true, email: true, name: true, phone: true, role: true, createdAt: true, lastLoginAt: true, emailVerifiedAt: true,
         enrollments: { select: { planCode: true, tier: true, status: true, grantedAt: true, expiresAt: true, product: { select: { title: true } } } },
         lessonProgress: { select: { lastPositionSec: true, completedAt: true, updatedAt: true, lesson: { select: { title: true } } } },
         checklistProgress: { select: { doneAt: true, item: { select: { label: true } } } },
@@ -40,7 +41,8 @@ export class PrivacyService {
     });
     if (!user) throw new NotFoundException('User tidak ditemukan.');
     const orders = await this.prisma.order.findMany({
-      where: { OR: [{ userId }, { buyerEmail: user.email }] },
+      // Order tamu dengan email yang sama hanya bila email terverifikasi (memuat nama & HP pembeli)
+      where: ownedOrdersWhere({ id: userId, email: user.email, emailVerified: !!user.emailVerifiedAt }),
       orderBy: { createdAt: 'desc' },
       select: {
         orderNo: true, status: true, buyerEmail: true, buyerName: true, buyerPhone: true, subtotal: true, discount: true, total: true,
