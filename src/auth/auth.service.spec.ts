@@ -13,7 +13,7 @@ const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
 function setup() {
   const prisma = {
-    user: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn().mockResolvedValue({ email: 'u@a.com' }), updateMany: vi.fn() },
+    user: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn().mockResolvedValue({ email: 'u@a.com', name: 'Budi Santoso' }), update: vi.fn().mockResolvedValue({ email: 'u@a.com' }), updateMany: vi.fn() },
     session: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), deleteMany: vi.fn() },
     userToken: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), deleteMany: vi.fn(), count: vi.fn().mockResolvedValue(0) },
     $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(prisma) : arg)),
@@ -143,9 +143,25 @@ describe('AuthService', () => {
     expect(data.expiresAt.getTime()).toBeGreaterThan(Date.now() + 71 * 3_600_000);
   });
 
+  it('changePassword menolak password baru yang sama dengan lama, atau memuat nama', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUniqueOrThrow.mockResolvedValue({ id: 'u1', email: 'budi@a.com', name: 'Budi', passwordHash: hash });
+    await expect(service.changePassword('u1', RIGHT, RIGHT)).rejects.toThrow('berbeda');
+    await expect(service.changePassword('u1', RIGHT, `Budi-${NEW_PW}`)).rejects.toThrow('nama atau email');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('atur password lewat tautan: password yang memuat email ditolak tanpa menghanguskan tautan', async () => {
+    const { service, prisma } = setup();
+    prisma.userToken.findUnique.mockResolvedValue({ id: 't1', userId: 'u1', purpose: 'PASSWORD_RESET', usedAt: null, expiresAt: new Date(Date.now() + 60_000) });
+    prisma.user.findUniqueOrThrow.mockResolvedValue({ email: 'santoso@a.com', name: 'X' });
+    await expect(service.setPasswordWithToken('tok', `Santoso-${NEW_PW}`)).rejects.toThrow('nama atau email');
+    expect(prisma.userToken.updateMany).not.toHaveBeenCalled();
+  });
+
   it('changePassword menolak password lama yang salah', async () => {
     const { service, prisma } = setup();
-    prisma.user.findUniqueOrThrow.mockResolvedValue({ id: 'u1', passwordHash: hash });
+    prisma.user.findUniqueOrThrow.mockResolvedValue({ id: 'u1', email: 'budi@a.com', name: 'Budi', passwordHash: hash });
     await expect(service.changePassword('u1', WRONG, NEW_PW)).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.user.update).not.toHaveBeenCalled();
   });

@@ -114,6 +114,14 @@ menyertakan ID ini saat melapor masalah; cari ID yang sama di log server untuk m
 `private, no-store`. Endpoint baru otomatis `no-store`; izinkan caching hanya dengan `@CacheControl(...)`
 untuk data publik yang sama bagi semua orang.
 
+## Aturan password
+
+Berlaku saat daftar, ganti password, dan atur password lewat link email (password lama tetap bisa
+dipakai login): 10–200 karakter; ada huruf besar, huruf kecil, angka, dan simbol; tanpa spasi di
+awal/akhir; tidak ada karakter sama 4× berturut-turut; bukan kata umum yang hanya ditambah
+angka/simbol; tidak memuat nama atau bagian depan email; password baru harus berbeda dari yang lama.
+Pelanggaran → 400 dengan pesan yang menyebut semua syarat yang belum terpenuhi.
+
 ## Admin: urutan kelas & refund
 
 - `PUT /api/admin/products/order` `{ ids }` — urutan kelas di katalog (kirim semua id produk).
