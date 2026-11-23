@@ -84,6 +84,10 @@ Bila memakai Cloudflare di depan API: jangan buat aturan "Cache Everything" untu
 - Status `FAILED` sengaja diabaikan (pembeli bisa mencoba metode lain); akses hanya diberikan dari
   notifikasi `SUCCESS` yang signature-nya valid. Bila ada pembayaran yang notifikasinya tidak sampai,
   admin bisa menjalankan `POST /api/admin/orders/:id/reconcile`.
+- **Metode bayar:** API mengirim daftar semua metode kecuali PayLater (`src/payments/doku-methods.ts`).
+  Yang tampil di halaman bayar hanya metode yang **aktif** untuk merchant: aktifkan QRIS, VA, e-wallet,
+  kartu, gerai retail, dan direct debit di Back Office (sandbox dan produksi masing-masing). Metode yang
+  belum aktif tidak membuat transaksi gagal, hanya tidak muncul.
 
 **Resend**: verifikasi domain pengirim (DNS SPF/DKIM). Tanpa itu Resend menolak email dan pembeli
 tidak menerima tautan atur password (admin tetap bisa mengirim ulang lewat
@@ -130,6 +134,7 @@ file backup (mis. di password manager), supaya backup yang bocor tidak bisa diba
 
 - [ ] `NODE_ENV=production` dan server start tanpa error konfigurasi
 - [ ] `DOKU_BASE_URL=https://api.doku.com` dengan kredensial produksi; notification URL terdaftar
+- [ ] Metode bayar yang diinginkan (termasuk QRIS) aktif di Back Office produksi dan tampil di halaman bayar
 - [ ] Satu transaksi uji nominal kecil: bayar → email akses masuk → bisa login & membuka kelas
 - [ ] Domain Resend terverifikasi; email masuk inbox (bukan spam)
 - [ ] Bucket R2 privat + CORS terpasang; upload & putar video dari frontend berhasil
