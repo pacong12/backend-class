@@ -1,5 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { AdminUsersService } from './admin-users.service.js';
+import { testPassword } from '../test-utils/passwords.js';
+
+const HASH = testPassword();
 
 const actor = { id: 'admin-1', email: 'admin@a.com', role: 'SUPERADMIN' as const };
 const row = (over: Record<string, unknown> = {}) => ({ id: 'u1', email: 'u@a.com', name: 'U', role: 'USER', isActive: true, ...over });
@@ -16,7 +19,7 @@ function setup() {
     enrollment: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), upsert: vi.fn(async ({ create }: any) => ({ id: 'e1', ...create })), update: vi.fn(async ({ data }: any) => ({ id: 'e1', ...data })) },
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
   };
-  const auth = { hashPassword: vi.fn().mockResolvedValue('hash'), createPasswordToken: vi.fn().mockResolvedValue('tok123') };
+  const auth = { hashPassword: vi.fn().mockResolvedValue(HASH), createPasswordToken: vi.fn().mockResolvedValue('tok123') };
   const mail = { send: vi.fn().mockResolvedValue(true), brand: 'Kelas Uji' };
   const audit = { log: vi.fn() };
   const config = { get: vi.fn().mockReturnValue('https://kelas.test') };
@@ -92,7 +95,7 @@ describe('AdminUsersService.create', () => {
     const res = await s.service.create(actor, { email: 'baru@a.com', name: ' Baru ' });
 
     const data = s.prisma.user.create.mock.calls[0][0].data;
-    expect(data).toMatchObject({ email: 'baru@a.com', name: 'Baru', role: 'USER', passwordHash: 'hash' });
+    expect(data).toMatchObject({ email: 'baru@a.com', name: 'Baru', role: 'USER', passwordHash: HASH });
     expect(s.auth.hashPassword.mock.calls[0][0]).toMatch(/^[0-9a-f]{64}$/);
     expect(s.auth.createPasswordToken).toHaveBeenCalledWith('u9', 72);
     expect(s.mail.send).toHaveBeenCalledOnce();

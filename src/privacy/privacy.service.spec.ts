@@ -2,6 +2,9 @@ import { ConflictException, NotFoundException, UnauthorizedException } from '@ne
 import * as argon2 from 'argon2';
 import { Prisma } from '../generated/prisma/client.js';
 import { ANONYMIZED_NAME, anonymizedEmail, PrivacyService } from './privacy.service.js';
+import { testPassword } from '../test-utils/passwords.js';
+
+const RIGHT = testPassword();
 
 const user = (over: Record<string, unknown> = {}) => ({ id: 'u1', email: 'budi@a.com', name: 'Budi', role: 'USER', ...over });
 
@@ -93,8 +96,8 @@ describe('PrivacyService.anonymize', () => {
 describe('PrivacyService.deleteOwnAccount', () => {
   it('password salah → 401, tidak ada yang dihapus', async () => {
     const s = setup();
-    s.prisma.user.findUnique.mockResolvedValue({ passwordHash: await argon2.hash('benar-123') });
-    await expect(s.service.deleteOwnAccount('u1', 'salah')).rejects.toBeInstanceOf(UnauthorizedException);
+    s.prisma.user.findUnique.mockResolvedValue({ passwordHash: await argon2.hash(RIGHT) });
+    await expect(s.service.deleteOwnAccount('u1', testPassword())).rejects.toBeInstanceOf(UnauthorizedException);
     expect(s.prisma.$transaction).not.toHaveBeenCalled();
   });
 });
