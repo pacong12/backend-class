@@ -11,7 +11,7 @@ const rejects = async (metatype: Type, value: unknown) => {
 describe('DTO admin', () => {
   describe('CreateProductDto', () => {
     it('menerima data valid', async () => {
-      await expect(validate(D.CreateProductDto, { slug: 'kelas-ngedit-ai', title: 'Kelas', price: 150000 })).resolves.toBeInstanceOf(D.CreateProductDto);
+      await expect(validate(D.CreateProductDto, { slug: 'kelas-ngedit-ai', title: 'Kelas', compareAtPrice: 300000 })).resolves.toBeInstanceOf(D.CreateProductDto);
     });
 
     it.each(['Kelas Ngedit', 'kelas_ngedit', '-kelas', 'kelas-', 'kelas--ai', 'KELAS', ''])('menolak slug "%s"', async (slug) => {
@@ -22,9 +22,13 @@ describe('DTO admin', () => {
       await rejects(D.CreateProductDto, { slug: 'a', title: 'x', id: 'hack' });
     });
 
-    it('menolak harga negatif atau pecahan', async () => {
-      await rejects(D.CreateProductDto, { slug: 'a', title: 'x', price: -1 });
-      await rejects(D.CreateProductDto, { slug: 'a', title: 'x', price: 1.5 });
+    it('harga ditentukan per paket, bukan per produk', async () => {
+      await rejects(D.CreateProductDto, { slug: 'a', title: 'x', price: 150000 });
+    });
+
+    it('menolak harga coret negatif atau pecahan', async () => {
+      await rejects(D.CreateProductDto, { slug: 'a', title: 'x', compareAtPrice: -1 });
+      await rejects(D.CreateProductDto, { slug: 'a', title: 'x', compareAtPrice: 1.5 });
     });
 
     it('UpdateProductDto: semua field opsional, tapi tetap divalidasi', async () => {

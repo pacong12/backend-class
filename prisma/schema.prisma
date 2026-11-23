@@ -141,7 +141,7 @@ model Product {
   title          String
   description    String?
   coverUrl       String?
-  price          Int      @default(0)
+  /// Harga coret di halaman jualan (opsional). Harga yang ditagihkan selalu dari ProductPlan.
   compareAtPrice Int?
   isPublished    Boolean  @default(false)
   createdAt      DateTime @default(now())

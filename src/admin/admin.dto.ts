@@ -13,7 +13,6 @@ export class CreateProductDto {
   @IsString() @MaxLength(200) title: string;
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsUrl() coverUrl?: string;
-  @IsOptional() @IsInt() @Min(0) price?: number;
   @IsOptional() @IsInt() @Min(0) compareAtPrice?: number;
   @IsOptional() @IsBoolean() isPublished?: boolean;
 }

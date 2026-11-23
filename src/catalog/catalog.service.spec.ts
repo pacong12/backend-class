@@ -4,7 +4,7 @@ import { CatalogController } from './catalog.controller.js';
 import { CatalogService } from './catalog.service.js';
 
 const productRow = (over: Record<string, unknown> = {}) => ({
-  slug: 'kelas', title: 'Kelas AI', description: 'd', coverUrl: null, price: 99000, compareAtPrice: 199000,
+  slug: 'kelas', title: 'Kelas AI', description: 'd', coverUrl: null, compareAtPrice: 199000,
   plans: [{ code: 'standar', name: 'Standar', tier: 1, price: 150000 }, { code: 'kreator', name: 'Kreator', tier: 2, price: 300000 }],
   modules: [
     { title: 'Bab 1', summary: null, minTier: 1, lessons: [
@@ -45,10 +45,10 @@ describe('CatalogService', () => {
     expect(p).not.toHaveProperty('modules');
   });
 
-  it('harga mulai = harga produk bila belum ada paket aktif', async () => {
+  it('harga mulai kosong (null) bila belum ada paket aktif — tidak ada harga yang bisa dibeli', async () => {
     const s = setup();
     s.prisma.product.findMany.mockResolvedValue([productRow({ plans: [] })]);
-    expect((await s.service.list())[0].startingPrice).toBe(99000);
+    expect((await s.service.list())[0].startingPrice).toBeNull();
   });
 
   it('detail: 404 untuk kelas yang tidak ada atau draf', async () => {

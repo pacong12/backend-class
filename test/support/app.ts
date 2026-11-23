@@ -78,7 +78,7 @@ export async function login(t: TestApp, userEmail: string, password = PASSWORD) 
 export async function createCourse(t: TestApp, name = 'kelas') {
   const product = await t.prisma.product.create({
     data: {
-      slug: slug(name), title: `Kelas ${name}`, isPublished: true, price: 100_000,
+      slug: slug(name), title: `Kelas ${name}`, isPublished: true,
       plans: { create: [{ code: 'dasar', name: 'Dasar', tier: 1, price: 100_000 }, { code: 'pro', name: 'Pro', tier: 2, price: 250_000 }] },
     },
   });

@@ -39,7 +39,6 @@ const product = await prisma.product.create({
     slug: SLUG,
     title: 'Kelas Demo: Editing Video dengan AI',
     description: 'Kelas contoh untuk pengembangan. Belajar alur editing dari nol sampai siap unggah.',
-    price: 149_000,
     compareAtPrice: 299_000,
     isPublished: true,
     plans: {
