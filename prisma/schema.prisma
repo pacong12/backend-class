@@ -115,6 +115,9 @@ model Session {
   ip               String?
   expiresAt        DateTime
   revokedAt        DateTime?
+  /// Diisi bila dicabut karena rotasi (refresh), bukan logout/pencabutan paksa: token ini masih diterima
+  /// sebentar (REFRESH_REUSE_GRACE_SEC) supaya refresh bersamaan dari beberapa tab tidak membuat logout
+  rotatedAt        DateTime?
   createdAt        DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

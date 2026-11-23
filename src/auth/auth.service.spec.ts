@@ -90,13 +90,41 @@ describe('AuthService', () => {
       await expect(service.refresh('rt', {})).rejects.toBeInstanceOf(UnauthorizedException);
     });
 
+    describe('masa tenggang rotasi', () => {
+      const rotated = (rotatedAt: Date | null, credentialsChangedAt: Date | null = null) => ({
+        session: { id: 's1', userId: 'u1', revokedAt: rotatedAt ?? new Date(), expiresAt: future, user: { ...activeUser, credentialsChangedAt } },
+        current: { rotatedAt },
+      });
+      const run = async (r: ReturnType<typeof rotated>) => {
+        const { service, prisma } = setup();
+        prisma.session.findUnique.mockResolvedValueOnce(r.session).mockResolvedValueOnce(r.current);
+        return { result: service.refresh('rt', {}), prisma };
+      };
+
+      it('token yang dirotasi < 30 detik lalu masih diterima (respons sebelumnya tidak sampai / tab lain)', async () => {
+        const { result, prisma } = await run(rotated(new Date(Date.now() - 5_000)));
+        await expect(result).resolves.toHaveProperty('accessToken');
+        expect(prisma.session.create).toHaveBeenCalledOnce();
+      });
+
+      it.each([
+        ['dirotasi lebih dari 30 detik lalu', rotated(new Date(Date.now() - 31_000))],
+        ['dicabut karena logout / pencabutan paksa (bukan rotasi)', rotated(null)],
+        ['password diganti setelah rotasi', rotated(new Date(Date.now() - 5_000), new Date())],
+      ])('ditolak bila %s', async (_, r) => {
+        const { result, prisma } = await run(r);
+        await expect(result).rejects.toBeInstanceOf(UnauthorizedException);
+        expect(prisma.session.create).not.toHaveBeenCalled();
+      });
+    });
+
     it('merotasi token: sesi lama dicabut, sesi baru dibuat', async () => {
       const { service, prisma } = setup();
       prisma.session.findUnique.mockResolvedValue({ id: 's1', userId: 'u1', revokedAt: null, expiresAt: future, user: activeUser });
       const res = await service.refresh('rt-lama', {});
 
       expect(prisma.session.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { refreshTokenHash: sha256('rt-lama') } }));
-      expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { id: 's1', revokedAt: null }, data: { revokedAt: expect.any(Date) } });
+      expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { id: 's1', revokedAt: null }, data: { revokedAt: expect.any(Date), rotatedAt: expect.any(Date) } });
       expect(prisma.session.create).toHaveBeenCalledOnce();
       expect(res.refreshToken).not.toBe('rt-lama');
     });
@@ -232,12 +260,14 @@ describe('AuthService', () => {
   });
 
   describe('request bersamaan', () => {
-    it('refresh: bila request lain sudah memakai token ini lebih dulu, ditolak tanpa sesi baru', async () => {
+    it('refresh: request lain merotasi token ini sesaat sebelumnya (dua tab) → tetap dapat sesi baru, tidak logout', async () => {
       const { service, prisma } = setup();
-      prisma.session.findUnique.mockResolvedValue({ id: 's1', userId: 'u1', revokedAt: null, expiresAt: new Date(Date.now() + 60_000), user: { isActive: true, role: 'USER' } });
+      prisma.session.findUnique
+        .mockResolvedValueOnce({ id: 's1', userId: 'u1', revokedAt: null, expiresAt: new Date(Date.now() + 60_000), user: { isActive: true, role: 'USER', credentialsChangedAt: null } })
+        .mockResolvedValueOnce({ rotatedAt: new Date() });
       prisma.session.updateMany.mockResolvedValue({ count: 0 });
-      await expect(service.refresh('rt', {})).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(prisma.session.create).not.toHaveBeenCalled();
+      await expect(service.refresh('rt', {})).resolves.toHaveProperty('refreshToken');
+      expect(prisma.session.create).toHaveBeenCalledOnce();
     });
 
     it('atur password: tautan yang sudah diklaim request lain ditolak, password tidak diganti', async () => {

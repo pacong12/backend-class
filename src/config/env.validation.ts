@@ -29,6 +29,7 @@ export function validateEnv(env: Record<string, unknown>) {
       }
     }
   }
+  if (get('REFRESH_REUSE_GRACE_SEC') && !/^\d{1,3}$/.test(get('REFRESH_REUSE_GRACE_SEC'))) errors.push('REFRESH_REUSE_GRACE_SEC harus bilangan bulat 0–999 (detik)');
   if (get('REFRESH_TTL_DAYS') && !/^[1-9]\d*$/.test(get('REFRESH_TTL_DAYS'))) errors.push('REFRESH_TTL_DAYS harus bilangan bulat positif');
   if (get('PORT') && !/^\d{2,5}$/.test(get('PORT'))) errors.push('PORT tidak valid');
   // https wajib di produksi; di development boleh http (mis. server DOKU tiruan untuk uji lokal)
