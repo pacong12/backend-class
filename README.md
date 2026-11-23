@@ -119,6 +119,28 @@ menyertakan ID ini saat melapor masalah; cari ID yang sama di log server untuk m
 `private, no-store`. Endpoint baru otomatis `no-store`; izinkan caching hanya dengan `@CacheControl(...)`
 untuk data publik yang sama bagi semua orang.
 
+## Perpustakaan per kelas (member)
+
+Semua fitur milik satu kelas; kelas tanpa isi tidak punya fitur itu. `GET /api/courses/:slug` memuat
+`features: { promptCount, styleCount, glossaryCount, downloadCount, checklistCount, hasBrand }` (sesuai tier member).
+
+| Endpoint | Fungsi |
+|---|---|
+| `GET /api/courses/:slug/style-sheets` | Resep gaya: `name, tagline, description, suitedFor, group, tags, revisionPrompt, hasFile, video, preview` |
+| `GET /api/style-entries/:id/file` | Unduh resep gaya (`text/markdown`, attachment `<nama>.md`); dicek akses & tier |
+| `GET /api/courses/:slug/glossary` | Kamus istilah (terbit & sesuai tier), urut kategori, dengan `lessons` rujukan |
+| `GET` / `PUT /api/courses/:slug/brand` | Profil brand member untuk kelas ini (`brandProfileEnabled`); maks 8 KB |
+| `POST` / `PUT` / `DELETE /api/prompts/:id/favorite` | Toggle / tandai / hapus favorit; `favorite` ada di daftar prompt |
+| `POST /api/courses/:slug/progress/reset` | Hapus progres lesson & checklist kelas ini (profil brand & favorit tetap) |
+
+Admin: `GET/POST /api/admin/products/:id/glossary`, `PATCH/DELETE /api/admin/glossary/:id`; field resep gaya baru di
+`POST /api/admin/style-sheets/:id/entries` (`tagline, description, suitedFor, group, videoAssetId, revisionPrompt,
+fileContent, minTier`); `brandProfileEnabled` di produk. Profil brand ikut ekspor data & dihapus saat hapus akun.
+
+**Seed:** `npm run seed:library` mengisi kelas-demo dengan resep gaya dari file `.md` milik pemilik (folder
+`STYLE_SEED_DIR`, bawaan folder di atas `kelas-api`; tidak disimpan di repo) dan contoh kamus istilah, tanpa
+menyentuh order/akses/progres. `seed-assets/` (aset berbayar, mis. sampel SFX) juga lokal saja.
+
 ## Pembayaran (pilih metode di situs)
 
 1. `GET /api/payment-methods` → `[{ code, group: VA|QRIS|EWALLET|RETAIL|CARD, name }]` untuk pilihan metode.
