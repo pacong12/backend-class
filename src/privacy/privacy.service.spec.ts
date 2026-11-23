@@ -4,7 +4,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { ANONYMIZED_NAME, anonymizedEmail, PrivacyService } from './privacy.service.js';
 import { testPassword } from '../test-utils/passwords.js';
 
-const RIGHT = testPassword('benar');
+const RIGHT = testPassword();
 
 const user = (over: Record<string, unknown> = {}) => ({ id: 'u1', email: 'budi@a.com', name: 'Budi', role: 'USER', ...over });
 
@@ -97,7 +97,7 @@ describe('PrivacyService.deleteOwnAccount', () => {
   it('password salah → 401, tidak ada yang dihapus', async () => {
     const s = setup();
     s.prisma.user.findUnique.mockResolvedValue({ passwordHash: await argon2.hash(RIGHT) });
-    await expect(s.service.deleteOwnAccount('u1', testPassword('salah'))).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(s.service.deleteOwnAccount('u1', testPassword())).rejects.toBeInstanceOf(UnauthorizedException);
     expect(s.prisma.$transaction).not.toHaveBeenCalled();
   });
 });

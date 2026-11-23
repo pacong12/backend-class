@@ -5,9 +5,9 @@ import { TooManyAttemptsException } from '../common/too-many-attempts.exception.
 import { AuthService } from './auth.service.js';
 import { testPassword } from '../test-utils/passwords.js';
 
-const RIGHT = testPassword('benar');
-const WRONG = testPassword('salah');
-const NEW_PW = testPassword('baru');
+const RIGHT = testPassword();
+const WRONG = testPassword();
+const NEW_PW = testPassword();
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 

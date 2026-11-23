@@ -80,7 +80,7 @@ describe('Refresh token di cookie httpOnly', () => {
 
   it('ganti password: semua sesi dicabut, cookie ikut dihapus', async () => {
     const { ctrl, res } = setup();
-    await ctrl.changePassword({ id: 'u1', email: 'a@a.com', role: 'USER' }, { currentPassword: PW, newPassword: testPassword('baru') }, res as any);
+    await ctrl.changePassword({ id: 'u1', email: 'a@a.com', role: 'USER' }, { currentPassword: PW, newPassword: testPassword() }, res as any);
     expect(res.clearCookie).toHaveBeenCalled();
   });
 });

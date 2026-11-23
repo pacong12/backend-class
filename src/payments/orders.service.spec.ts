@@ -3,7 +3,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { OrdersService } from './orders.service.js';
 import { testPassword } from '../test-utils/passwords.js';
 
-const OTHER_HASH = testPassword('hash');
+const OTHER_HASH = testPassword();
 
 const plan = { id: 'plan-1', code: 'standar', name: 'Standar', tier: 1, price: 150000, isActive: true };
 const product = { id: 'p1', slug: 'kelas', title: 'Kelas AI', isPublished: true, plans: [plan, { ...plan, id: 'plan-2', code: 'lama', isActive: false }] };
@@ -363,7 +363,7 @@ describe('OrdersService.fulfill', () => {
 
   it('akun daftar-sendiri yang emailnya belum diverifikasi: password diganti, sesi dicabut, tautan atur password ke email', async () => {
     const s = setup();
-    s.tx.user.findUnique.mockResolvedValue({ id: 'u-daftar', email: 'budi@contoh.com', name: 'Budi', emailVerifiedAt: null, passwordHash: testPassword('hash') });
+    s.tx.user.findUnique.mockResolvedValue({ id: 'u-daftar', email: 'budi@contoh.com', name: 'Budi', emailVerifiedAt: null, passwordHash: testPassword() });
     s.tx.order.findUniqueOrThrow.mockResolvedValue(order({ userId: 'u-daftar' }));
     await s.service.fulfill('o1', {});
     const upd = s.tx.user.update.mock.calls.find((c: any[]) => c[0].data.passwordHash)!;

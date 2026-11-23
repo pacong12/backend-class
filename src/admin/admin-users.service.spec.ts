@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { AdminUsersService } from './admin-users.service.js';
 import { testPassword } from '../test-utils/passwords.js';
 
-const HASH = testPassword('hash');
+const HASH = testPassword();
 
 const actor = { id: 'admin-1', email: 'admin@a.com', role: 'SUPERADMIN' as const };
 const row = (over: Record<string, unknown> = {}) => ({ id: 'u1', email: 'u@a.com', name: 'U', role: 'USER', isActive: true, ...over });
