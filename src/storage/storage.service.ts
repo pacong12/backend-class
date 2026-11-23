@@ -57,11 +57,14 @@ export class StorageService {
     return { url: await getSignedUrl(this.s3(), cmd, { expiresIn: expiresInSec }), expiresAt: new Date(Date.now() + expiresInSec * 1000) };
   }
 
-  /** URL untuk mengunggah satu file langsung dari browser (HTTP PUT dengan Content-Type yang sama). */
-  async uploadUrl(key: string, contentType: string, expiresInSec = 900): Promise<SignedUrl> {
-    const cmd = new PutObjectCommand({ Bucket: this.env('R2_BUCKET'), Key: key, ContentType: contentType });
-    // Content-Type ikut ditandatangani: URL upload video tidak bisa dipakai mengunggah jenis file lain
-    const url = await getSignedUrl(this.s3(), cmd, { expiresIn: expiresInSec, signableHeaders: new Set(['content-type']) });
+  /**
+   * URL untuk mengunggah satu file langsung dari browser (HTTP PUT dengan Content-Type yang sama).
+   * Content-Type dan ukuran ikut ditandatangani: URL tidak bisa dipakai mengunggah jenis file lain
+   * atau file yang lebih besar dari yang dideklarasikan (browser mengisi Content-Length otomatis).
+   */
+  async uploadUrl(key: string, contentType: string, sizeBytes: number, expiresInSec = 900): Promise<SignedUrl> {
+    const cmd = new PutObjectCommand({ Bucket: this.env('R2_BUCKET'), Key: key, ContentType: contentType, ContentLength: sizeBytes });
+    const url = await getSignedUrl(this.s3(), cmd, { expiresIn: expiresInSec, signableHeaders: new Set(['content-type', 'content-length']) });
     return { url, expiresAt: new Date(Date.now() + expiresInSec * 1000) };
   }
 

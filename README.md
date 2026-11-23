@@ -122,6 +122,14 @@ untuk data publik yang sama bagi semua orang.
 - `BUNNY`: `libraryId/videoId` (embed: `https://iframe.mediadelivery.net/embed/{libraryId}/{videoId}`).
 - `R2`: lewat `POST /api/admin/media/upload` (URL upload langsung ke bucket).
 
+## Aturan password
+
+Berlaku saat daftar, ganti password, dan atur password lewat link email (password lama tetap bisa
+dipakai login): 10–200 karakter; ada huruf besar, huruf kecil, angka, dan simbol; tanpa spasi di
+awal/akhir; tidak ada karakter sama 4× berturut-turut; bukan kata umum yang hanya ditambah
+angka/simbol; tidak memuat nama atau bagian depan email; password baru harus berbeda dari yang lama.
+Pelanggaran → 400 dengan pesan yang menyebut semua syarat yang belum terpenuhi.
+
 ## Admin: urutan kelas & refund
 
 - `PUT /api/admin/products/order` `{ ids }` — urutan kelas di katalog (kirim semua id produk).
@@ -138,6 +146,15 @@ untuk data publik yang sama bagi semua orang.
 Penghapusan = anonimisasi: email, nama, HP, sesi, progres, akses, dan data pembeli di catatan DOKU
 dihapus; catatan transaksi (nomor order, nominal, metode, tanggal) tetap ada tanpa identitas untuk
 pembukuan. Lama penyimpanan catatan transaksi sebaiknya dikonsultasikan dengan ahli hukum/akuntan.
+
+### Enkripsi data
+
+Kolom berikut dienkripsi AES-256-GCM sebelum masuk database (kunci: `DATA_ENCRYPTION_KEY`):
+nomor HP akun & pembeli, IP & perangkat sesi login, respons DOKU, dan isi notifikasi DOKU (nomor
+invoice tetap terbaca). API mengembalikan nilai aslinya. Data yang diubah langsung di database
+ditolak saat dibaca. Email dan nama tidak dienkripsi karena dipakai untuk login, pencarian admin, dan
+email; keduanya dilindungi oleh enkripsi disk server/database. Data lama dan rotasi kunci:
+`npm run data:encrypt` (lihat DEPLOY.md).
 
 ## Role
 

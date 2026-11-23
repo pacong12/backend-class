@@ -1,6 +1,10 @@
 import { BadGatewayException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { OrdersService } from './orders.service.js';
+import { testPassword } from '../test-utils/passwords.js';
+import { decryptField, decryptJson } from '../common/field-crypto.js';
+
+const OTHER_HASH = testPassword();
 
 const plan = { id: 'plan-1', code: 'standar', name: 'Standar', tier: 1, price: 150000, isActive: true };
 const product = { id: 'p1', slug: 'kelas', title: 'Kelas AI', isPublished: true, plans: [plan, { ...plan, id: 'plan-2', code: 'lama', isActive: false }] };
@@ -82,7 +86,28 @@ describe('OrdersService.checkout', () => {
     expect(data.payments.create).toMatchObject({ invoiceNo: data.orderNo, amount: 150000 });
 
     expect(res).toEqual({ orderNo: data.orderNo, status: 'PENDING', total: 150000, payUrl: 'https://pay.test/x' });
-    expect(s.prisma.payment.update).toHaveBeenCalledWith({ where: { id: 'pay-1' }, data: { payUrl: 'https://pay.test/x', providerRef: 'tok', rawResponse: { ok: 1 } } });
+    const saved = s.prisma.payment.update.mock.calls[0][0];
+    expect(saved).toMatchObject({ where: { id: 'pay-1' }, data: { payUrl: 'https://pay.test/x', providerRef: 'tok' } });
+    expect(decryptJson(saved.data.rawResponse)).toEqual({ ok: 1 }); // respons DOKU disimpan terenkripsi
+  });
+
+  it('nomor HP pembeli disimpan terenkripsi; DOKU tetap menerima nomor asli', async () => {
+    const s = setup();
+    await s.service.checkout(dto);
+    const stored = s.prisma.order.create.mock.calls[0][0].data.buyerPhone;
+    expect(stored).toMatch(/^enc:v1:/);
+    expect(decryptField(stored)).toBe('081234567890');
+    expect(s.doku.createCheckout.mock.calls[0][0].customer.phone).toBe('081234567890');
+  });
+
+  it('isi notifikasi DOKU disimpan terenkripsi; nomor invoice tetap terbaca', async () => {
+    const s = setup();
+    const body = { order: { invoice_number: 'INV-9' }, customer: { name: 'Budi', phone: '628123' } };
+    await s.service.handleNotification('rid-enc', body, false);
+    const saved = s.prisma.paymentWebhookEvent.create.mock.calls[0][0].data.payload;
+    expect(saved.order).toEqual({ invoice_number: 'INV-9' });
+    expect(JSON.stringify(saved)).not.toContain('628123');
+    expect(decryptJson(saved.enc)).toEqual(body);
   });
 
   it('data yang dikirim ke DOKU: callback, pembeli, dan line item = total', async () => {
@@ -339,7 +364,7 @@ describe('OrdersService.fulfill', () => {
     const s = setup();
     s.tx.order.findUniqueOrThrow.mockResolvedValue(order());
     // request lain sudah membuat akun lebih dulu → upsert mengembalikan akun itu (hash berbeda)
-    s.tx.user.upsert.mockResolvedValue({ id: 'u-lain', email: 'budi@contoh.com', name: 'Budi', passwordHash: '$argon2id$hash-request-lain' });
+    s.tx.user.upsert.mockResolvedValue({ id: 'u-lain', email: 'budi@contoh.com', name: 'Budi', passwordHash: OTHER_HASH });
     await expect(s.service.fulfill('o1', {})).resolves.toBe(true);
     expect(s.tx.enrollment.upsert.mock.calls[0][0].create.userId).toBe('u-lain');
     expect(s.auth.createPasswordToken).not.toHaveBeenCalled();
@@ -360,7 +385,7 @@ describe('OrdersService.fulfill', () => {
 
   it('akun daftar-sendiri yang emailnya belum diverifikasi: password diganti, sesi dicabut, tautan atur password ke email', async () => {
     const s = setup();
-    s.tx.user.findUnique.mockResolvedValue({ id: 'u-daftar', email: 'budi@contoh.com', name: 'Budi', emailVerifiedAt: null, passwordHash: 'hash-pendaftar' });
+    s.tx.user.findUnique.mockResolvedValue({ id: 'u-daftar', email: 'budi@contoh.com', name: 'Budi', emailVerifiedAt: null, passwordHash: testPassword() });
     s.tx.order.findUniqueOrThrow.mockResolvedValue(order({ userId: 'u-daftar' }));
     await s.service.fulfill('o1', {});
     const upd = s.tx.user.update.mock.calls.find((c: any[]) => c[0].data.passwordHash)!;

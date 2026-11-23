@@ -4,6 +4,7 @@
  * Aman dijalankan ulang (data demo lama dihapus lalu dibuat ulang). Menolak berjalan di produksi.
  */
 import 'dotenv/config';
+import { randomBytes } from 'node:crypto';
 import * as argon2 from 'argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
@@ -12,7 +13,8 @@ if (process.env.NODE_ENV === 'production') throw new Error('seed:demo tidak bole
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
 const SLUG = 'kelas-demo';
-const PASSWORD = process.env.DEMO_PASSWORD || 'demo-pass-123';
+// Acak tiap seed (dicetak di akhir) kecuali DEMO_PASSWORD diisi; selalu memenuhi aturan password
+const PASSWORD = process.env.DEMO_PASSWORD || `Demo-${randomBytes(6).toString('hex')}7`;
 const MEMBERS = [
   { email: 'member.dasar@demo.local', name: 'Member Dasar', plan: 'dasar', tier: 1 },
   { email: 'member.pro@demo.local', name: 'Member Pro', plan: 'pro', tier: 2 },

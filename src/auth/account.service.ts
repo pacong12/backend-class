@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { UpdateProfileDto } from './auth.dto.js';
+import { decryptProps, encryptField } from '../common/field-crypto.js';
 
 /** Akun milik user yang sedang login: profil dan riwayat pembelian. */
 @Injectable()
@@ -21,17 +22,18 @@ export class AccountService {
       },
     });
     // emailVerified=false → frontend menampilkan pengingat verifikasi
-    return { ...profile, emailVerified: emailVerifiedAt !== null, emailVerifiedAt };
+    return { ...decryptProps(profile, 'phone'), emailVerified: emailVerifiedAt !== null, emailVerifiedAt };
   }
 
   /** Hanya nama & nomor HP; email dan role tidak bisa diubah sendiri. phone=null menghapus nomor. */
   async updateProfile(user: AuthUser, dto: UpdateProfileDto) {
     if (dto.name === undefined && dto.phone === undefined) throw new BadRequestException('Tidak ada perubahan.');
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id: user.id },
-      data: { ...(dto.name !== undefined ? { name: dto.name.trim() } : {}), ...(dto.phone !== undefined ? { phone: dto.phone } : {}) },
+      data: { ...(dto.name !== undefined ? { name: dto.name.trim() } : {}), ...(dto.phone !== undefined ? { phone: encryptField(dto.phone) } : {}) },
       select: { id: true, email: true, name: true, phone: true },
     });
+    return decryptProps(updated, 'phone');
   }
 
   /**

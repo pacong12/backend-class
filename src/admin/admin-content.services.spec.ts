@@ -294,7 +294,7 @@ describe('Admin konten (produk, kurikulum, media, perpustakaan)', () => {
       const res: any = await svc.media.requestUpload(admin, { kind: 'VIDEO' as any, filename: 'Intro Kelas.mp4', mimeType: 'Video/MP4', sizeBytes: 1048576 });
       const key = storage.uploadUrl.mock.calls[0][0];
       expect(key).toMatch(/^video\/\d{4}\/[0-9a-f-]{36}\/Intro-Kelas\.mp4$/);
-      expect(storage.uploadUrl).toHaveBeenCalledWith(key, 'video/mp4');
+      expect(storage.uploadUrl).toHaveBeenCalledWith(key, 'video/mp4', expect.any(Number));
       expect(prisma.mediaAsset.create.mock.calls[0][0].data).toMatchObject({ kind: 'VIDEO', provider: 'R2', ref: key, filename: 'Intro Kelas.mp4', mimeType: 'video/mp4' });
       expect(res.upload).toMatchObject({ method: 'PUT', url: `https://r2.test/put/${key}`, headers: { 'Content-Type': 'video/mp4' } });
       expect(res.asset.sizeBytes).toBe(1048576);

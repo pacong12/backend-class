@@ -35,7 +35,8 @@ export class AdminMediaService {
 
   /**
    * Langkah 1 upload: membuat data media + URL upload R2 (berlaku 15 menit).
-   * Langkah 2: browser mengirim file dengan HTTP PUT ke `upload.url` dan header Content-Type yang sama.
+   * Langkah 2: browser mengirim file dengan HTTP PUT ke `upload.url` dan header Content-Type yang sama;
+   * ukuran file harus persis `sizeBytes`.
    * File tidak melewati server ini, jadi video besar tidak membebani API.
    */
   async requestUpload(actor: AuthUser, dto: D.RequestUploadDto) {
@@ -43,7 +44,7 @@ export class AdminMediaService {
     if (dto.kind === 'VIDEO' && !mime.startsWith('video/')) throw new BadRequestException('Media VIDEO harus bertipe video/*.');
     if (dto.kind === 'IMAGE' && !mime.startsWith('image/')) throw new BadRequestException('Media IMAGE harus bertipe image/*.');
     const key = StorageService.buildKey(dto.kind, dto.filename);
-    const upload = await this.storage.uploadUrl(key, mime);
+    const upload = await this.storage.uploadUrl(key, mime, dto.sizeBytes);
     const asset = await this.writer.save(actor, 'media.upload', 'MediaAsset', () =>
       this.prisma.mediaAsset.create({
         data: { kind: dto.kind, provider: 'R2', ref: key, filename: dto.filename, mimeType: mime, sizeBytes: dto.sizeBytes, durationSec: dto.durationSec },

@@ -1,4 +1,5 @@
 import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { IsStrongPassword } from './password-policy.js';
 
 export class LoginDto {
   @IsEmail() email: string;
@@ -11,19 +12,19 @@ export class RefreshDto {
 }
 
 export class ChangePasswordDto {
-  @IsString() currentPassword: string;
-  @IsString() @MinLength(8) @MaxLength(200) newPassword: string;
+  @IsString() @MaxLength(200) currentPassword: string;
+  @IsStrongPassword() newPassword: string;
 }
 
 export class SetPasswordDto {
   @IsString() token: string;
-  @IsString() @MinLength(8) @MaxLength(200) newPassword: string;
+  @IsStrongPassword() newPassword: string;
 }
 
 export class RegisterDto {
   @IsString() @MinLength(1) @MaxLength(120) name: string;
   @IsEmail() @MaxLength(200) email: string;
-  @IsString() @MinLength(8) @MaxLength(200) password: string;
+  @IsStrongPassword() password: string;
 }
 
 export class VerifyEmailDto {

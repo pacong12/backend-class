@@ -27,6 +27,12 @@ describe('Daftar akun & verifikasi email', () => {
     await t.http().post('/api/auth/verify-email').send({ token: verify }).expect(400); // sekali pakai
   });
 
+  it('password lemah ditolak 400 dengan daftar syarat yang belum terpenuhi', async () => {
+    const weak = randomPassword().toLowerCase().replace(/[^a-z0-9]/g, 'z');
+    const res = await t.http().post('/api/auth/register').send({ name: 'Uji', email: email('lemah'), password: weak }).expect(400);
+    expect(JSON.stringify(res.body)).toMatch(/huruf besar.*simbol/);
+  });
+
   it('email sudah terdaftar: respons sama, akun & password tidak berubah, pemilik diberi tahu', async () => {
     await createUser(t, 'lama');
     const res = await t.http().post('/api/auth/register').send({ name: 'Penyerang', email: email('lama'), password: randomPassword() }).expect(202);

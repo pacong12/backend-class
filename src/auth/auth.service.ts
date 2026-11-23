@@ -8,6 +8,8 @@ import { MailService } from '../mail/mail.service.js';
 import { passwordReset } from '../mail/templates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginThrottleService } from './login-throttle.service.js';
+import { assertNotPersonal } from './password-policy.js';
+import { encryptField } from '../common/field-crypto.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 const DAY = 86_400_000;
@@ -71,6 +73,8 @@ export class AuthService {
     if (!(await argon2.verify(user.passwordHash, current))) {
       throw new BadRequestException('Password lama salah.');
     }
+    assertNotPersonal(next, user);
+    if (await argon2.verify(user.passwordHash, next)) throw new BadRequestException('Password baru harus berbeda dari password lama.');
     await this.prisma.$transaction([
       this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await this.hashPassword(next), credentialsChangedAt: new Date() } }),
       this.prisma.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }),
@@ -112,6 +116,8 @@ export class AuthService {
     if (!rec || rec.purpose !== 'PASSWORD_RESET' || rec.usedAt || rec.expiresAt < new Date()) {
       throw new BadRequestException('Tautan tidak valid atau sudah kedaluwarsa.');
     }
+    // Dicek sebelum tautan dipakai: password yang ditolak tidak menghanguskan tautan
+    assertNotPersonal(newPassword, await this.prisma.user.findUniqueOrThrow({ where: { id: rec.userId }, select: { email: true, name: true } }));
     const passwordHash = await this.hashPassword(newPassword);
     const user = await this.prisma.$transaction(async (tx) => {
       // Klaim bersyarat: tautan yang diklik bersamaan hanya berhasil sekali
@@ -139,8 +145,8 @@ export class AuthService {
       data: {
         userId,
         refreshTokenHash: sha256(refreshToken),
-        ip: meta.ip,
-        userAgent: meta.userAgent?.slice(0, 250),
+        ip: encryptField(meta.ip),
+        userAgent: encryptField(meta.userAgent?.slice(0, 250)),
         expiresAt: new Date(Date.now() + ttlDays * DAY),
       },
     });

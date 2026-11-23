@@ -23,7 +23,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "postinstall": "prisma generate",
     "migrate:deploy": "prisma migrate deploy",
-    "seed:demo": "node --import tsx prisma/seed-demo.ts"
+    "seed:demo": "node --import tsx prisma/seed-demo.ts",
+    "data:encrypt": "node --import tsx prisma/encrypt-data.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1175.0",

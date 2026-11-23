@@ -2,6 +2,10 @@ import { ConflictException, NotFoundException, UnauthorizedException } from '@ne
 import * as argon2 from 'argon2';
 import { Prisma } from '../generated/prisma/client.js';
 import { ANONYMIZED_NAME, anonymizedEmail, PrivacyService } from './privacy.service.js';
+import { testPassword } from '../test-utils/passwords.js';
+import { encryptField } from '../common/field-crypto.js';
+
+const RIGHT = testPassword();
 
 const user = (over: Record<string, unknown> = {}) => ({ id: 'u1', email: 'budi@a.com', name: 'Budi', role: 'USER', ...over });
 
@@ -93,8 +97,8 @@ describe('PrivacyService.anonymize', () => {
 describe('PrivacyService.deleteOwnAccount', () => {
   it('password salah → 401, tidak ada yang dihapus', async () => {
     const s = setup();
-    s.prisma.user.findUnique.mockResolvedValue({ passwordHash: await argon2.hash('benar-123') });
-    await expect(s.service.deleteOwnAccount('u1', 'salah')).rejects.toBeInstanceOf(UnauthorizedException);
+    s.prisma.user.findUnique.mockResolvedValue({ passwordHash: await argon2.hash(RIGHT) });
+    await expect(s.service.deleteOwnAccount('u1', testPassword())).rejects.toBeInstanceOf(UnauthorizedException);
     expect(s.prisma.$transaction).not.toHaveBeenCalled();
   });
 });
@@ -102,8 +106,11 @@ describe('PrivacyService.deleteOwnAccount', () => {
 describe('PrivacyService.exportData', () => {
   it('memuat order yang dibeli sebelum akun dibuat (lewat email)', async () => {
     const s = setup();
-    s.prisma.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@a.com' });
+    s.prisma.user.findUnique.mockResolvedValue({ id: 'u1', email: 'budi@a.com', phone: encryptField('628123'), sessions: [{ ip: encryptField('1.2.3.4'), userAgent: null }] });
+    s.prisma.order.findMany.mockResolvedValue([{ orderNo: 'INV-1', buyerPhone: encryptField('628123') }]);
     const d = await s.service.exportData('u1');
+    // Salinan data untuk pemiliknya berisi nilai asli, bukan ciphertext
+    expect(d).toMatchObject({ phone: '628123', sessions: [{ ip: '1.2.3.4', userAgent: null }], orders: [{ buyerPhone: '628123' }] });
     expect(s.prisma.order.findMany.mock.calls[0][0].where).toEqual({ OR: [{ userId: 'u1' }, { buyerEmail: 'budi@a.com' }] });
     expect(d).toHaveProperty('exportedAt');
     expect(d).toHaveProperty('orders');

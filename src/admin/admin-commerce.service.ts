@@ -5,6 +5,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type * as D from './admin-commerce.dto.js';
 import { AdminWriter } from './admin-writer.service.js';
+import { decryptJson, decryptProps } from '../common/field-crypto.js';
 
 /** Order, kupon, dan audit log untuk panel admin. */
 @Injectable()
@@ -58,7 +59,7 @@ export class AdminCommerceService {
       },
     });
     if (!order) throw new NotFoundException('Order tidak ditemukan.');
-    return order;
+    return { ...decryptProps(order, 'buyerPhone'), payments: order.payments.map((p) => ({ ...p, rawResponse: decryptJson(p.rawResponse) })) };
   }
 
   // ───────── Kupon ─────────

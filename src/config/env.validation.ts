@@ -1,3 +1,5 @@
+import { parseKey } from '../common/field-crypto.js';
+
 /**
  * Dicek saat server start (ConfigModule.validate): konfigurasi yang salah membuat server
  * berhenti dengan pesan jelas, bukan error di tengah transaksi pembeli.
@@ -16,6 +18,17 @@ export function validateEnv(env: Record<string, unknown>) {
 
   if (!/^postgres(ql)?:\/\//.test(get('DATABASE_URL'))) errors.push('DATABASE_URL wajib diisi (postgresql://...)');
   if (get('JWT_ACCESS_SECRET').length < 32) errors.push('JWT_ACCESS_SECRET minimal 32 karakter (buat dengan: openssl rand -hex 32)');
+  for (const k of ['DATA_ENCRYPTION_KEY', 'DATA_ENCRYPTION_KEYS_OLD']) {
+    const vals = get(k).split(',').map((s) => s.trim()).filter(Boolean);
+    if (k === 'DATA_ENCRYPTION_KEY' && vals.length !== 1) errors.push('DATA_ENCRYPTION_KEY wajib diisi satu kunci (buat dengan: openssl rand -base64 32)');
+    for (const v of vals) {
+      try {
+        parseKey(v, k);
+      } catch (e) {
+        errors.push((e as Error).message);
+      }
+    }
+  }
   if (get('REFRESH_TTL_DAYS') && !/^[1-9]\d*$/.test(get('REFRESH_TTL_DAYS'))) errors.push('REFRESH_TTL_DAYS harus bilangan bulat positif');
   if (get('PORT') && !/^\d{2,5}$/.test(get('PORT'))) errors.push('PORT tidak valid');
   // https wajib di produksi; di development boleh http (mis. server DOKU tiruan untuk uji lokal)
