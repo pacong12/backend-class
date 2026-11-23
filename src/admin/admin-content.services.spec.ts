@@ -99,6 +99,22 @@ describe('Admin konten (produk, kurikulum, media, perpustakaan)', () => {
     });
   });
 
+  describe('urutan kelas di katalog', () => {
+    it('kelas baru di urutan terakhir', async () => {
+      const { svc, prisma } = setup();
+      prisma.product.aggregate.mockResolvedValue({ _max: { position: 3 } });
+      await expect(svc.products.create(admin, { slug: 'a', title: 'A' })).resolves.toMatchObject({ position: 4 });
+    });
+
+    it('reorder: daftar harus lengkap; posisi diperbarui dua tahap', async () => {
+      const { svc, prisma } = setup();
+      prisma.product.findMany.mockResolvedValue([{ id: 'p1' }, { id: 'p2' }]);
+      await expect(svc.products.reorder(admin, ['p1'])).rejects.toBeInstanceOf(BadRequestException);
+      await expect(svc.products.reorder(admin, ['p2', 'p1'])).resolves.toEqual({ ok: true });
+      expect(prisma.product.update.mock.calls.map(([q]: any) => [q.where.id, q.data.position])).toEqual([['p2', -1], ['p1', -2], ['p2', 1], ['p1', 2]]);
+    });
+  });
+
   describe('posisi otomatis', () => {
     it('item pertama mendapat posisi 1', async () => {
       const { svc, prisma } = setup();

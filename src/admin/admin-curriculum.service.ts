@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { AuthUser } from '../common/decorators.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { AdminWriter, nextPosition, twoPhaseReorder } from './admin-writer.service.js';
+import { AdminWriter, assertSameSet, nextPosition, twoPhaseReorder } from './admin-writer.service.js';
 import type * as D from './admin.dto.js';
 
 /** Kurikulum: modul, lesson, isi lesson (blok & lampiran), urutan, dan prasyarat. */
@@ -124,14 +124,5 @@ export class AdminCurriculumService {
       });
       cur = row?.unlockAfterLessonId ?? null;
     }
-  }
-}
-
-/** Daftar urutan baru harus memuat persis semua item yang ada (tanpa kurang, tambahan, atau duplikat). */
-function assertSameSet(existing: string[], given: string[]) {
-  const a = [...existing].sort();
-  const b = [...given].sort();
-  if (a.length !== b.length || a.some((v, i) => v !== b[i])) {
-    throw new BadRequestException('Daftar id harus memuat semua item yang ada, tanpa tambahan atau duplikat.');
   }
 }

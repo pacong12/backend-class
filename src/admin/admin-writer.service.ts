@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators.js';
 import { mapPrismaErrors } from '../common/prisma-errors.js';
 import { AuditService } from './audit.service.js';
@@ -36,4 +36,13 @@ export async function nextPosition(max: Promise<{ _max: { position: number | nul
  */
 export function twoPhaseReorder<T>(ids: string[], setPosition: (id: string, position: number) => T): T[] {
   return [...ids.map((id, i) => setPosition(id, -(i + 1))), ...ids.map((id, i) => setPosition(id, i + 1))];
+}
+
+/** Daftar urutan baru harus memuat persis semua item yang ada (tanpa kurang, tambahan, atau duplikat). */
+export function assertSameSet(existing: string[], given: string[]) {
+  const a = [...existing].sort();
+  const b = [...given].sort();
+  if (a.length !== b.length || a.some((v, i) => v !== b[i])) {
+    throw new BadRequestException('Daftar id harus memuat semua item yang ada, tanpa tambahan atau duplikat.');
+  }
 }

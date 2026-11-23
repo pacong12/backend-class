@@ -11,12 +11,13 @@ const coupon = (over: Record<string, unknown> = {}) => ({
 
 function setup(env: Record<string, string> = {}) {
   const tx = {
-    order: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), findUniqueOrThrow: vi.fn(), update: vi.fn() },
+    order: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), findUniqueOrThrow: vi.fn().mockResolvedValue({ total: 150000 }), update: vi.fn() },
     payment: { updateMany: vi.fn() },
     user: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(async ({ create }: any) => ({ id: 'new-user', ...create })), update: vi.fn(async ({ where, data }: any) => ({ id: where.id, email: 'budi@contoh.com', name: 'Budi', ...data })) },
     session: { updateMany: vi.fn() },
     enrollment: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]), update: vi.fn() },
     orderItem: { findFirst: vi.fn().mockResolvedValue(null) },
+    refund: { create: vi.fn() },
     coupon: { update: vi.fn() },
     auditLog: { create: vi.fn() },
   };
@@ -431,10 +432,20 @@ describe('OrdersService.reconcile & refund', () => {
     await expect(s.service.reconcile('o1')).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('catatan refund: penuh secara bawaan, bisa sebagian, tidak boleh melebihi total', async () => {
+    const s = setup();
+    s.tx.order.findUniqueOrThrow.mockResolvedValue({ total: 150000 });
+    await s.service.refund('o1', 'admin-1', { reason: '  tidak puas  ' });
+    expect(s.tx.refund.create).toHaveBeenCalledWith({ data: { orderId: 'o1', amount: 150000, reason: 'tidak puas', actorId: 'admin-1' } });
+    await s.service.refund('o1', 'admin-1', { reason: 'kompensasi', amount: 50000 });
+    expect(s.tx.refund.create.mock.calls[1][0].data.amount).toBe(50000);
+    await expect(s.service.refund('o1', 'admin-1', { reason: 'salah', amount: 999999 })).rejects.toThrow('melebihi total');
+  });
+
   it('refund hanya untuk order PAID', async () => {
     const s = setup();
     s.tx.order.updateMany.mockResolvedValueOnce({ count: 0 });
-    await expect(s.service.refund('o1', 'admin-1')).rejects.toBeInstanceOf(ConflictException);
+    await expect(s.service.refund('o1', 'admin-1', { reason: 'permintaan pembeli' })).rejects.toBeInstanceOf(ConflictException);
     expect(s.tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'o1', status: 'PAID' }, data: { status: 'REFUNDED' } });
     expect(s.tx.enrollment.update).not.toHaveBeenCalled();
   });
@@ -443,7 +454,7 @@ describe('OrdersService.reconcile & refund', () => {
     const s = setup();
     s.tx.order.updateMany.mockResolvedValueOnce({ count: 1 });
     s.tx.enrollment.findMany.mockResolvedValue([{ id: 'e1', userId: 'u1', productId: 'p1' }]);
-    await expect(s.service.refund('o1', 'admin-1')).resolves.toEqual({ ok: true });
+    await expect(s.service.refund('o1', 'admin-1', { reason: 'permintaan pembeli' })).resolves.toEqual({ ok: true });
     expect(s.tx.enrollment.findMany).toHaveBeenCalledWith({ where: { orderId: 'o1' }, select: { id: true, userId: true, productId: true } });
     expect(s.tx.enrollment.update).toHaveBeenCalledWith({ where: { id: 'e1' }, data: { status: 'REVOKED' } });
     expect(s.tx.auditLog.create.mock.calls[0][0].data).toMatchObject({ actorId: 'admin-1', action: 'order.refund' });
@@ -454,7 +465,7 @@ describe('OrdersService.reconcile & refund', () => {
     s.tx.order.updateMany.mockResolvedValueOnce({ count: 1 });
     s.tx.enrollment.findMany.mockResolvedValue([{ id: 'e1', userId: 'u1', productId: 'p1' }]);
     s.tx.orderItem.findFirst.mockResolvedValue({ orderId: 'o-dasar', planCode: 'dasar', tier: 1 });
-    await s.service.refund('o-pro', 'admin-1');
+    await s.service.refund('o-pro', 'admin-1', { reason: 'batal upgrade' });
     expect(s.tx.orderItem.findFirst.mock.calls[0][0]).toMatchObject({
       where: { productId: 'p1', orderId: { not: 'o-pro' }, order: { userId: 'u1', status: 'PAID' } },
       orderBy: [{ tier: 'desc' }, { order: { paidAt: 'desc' } }],
@@ -468,7 +479,7 @@ describe('OrdersService.reconcile & refund', () => {
     const s = setup();
     s.tx.order.updateMany.mockResolvedValueOnce({ count: 1 });
     s.tx.enrollment.findMany.mockResolvedValue([]);
-    await s.service.refund('o1', 'admin-1');
+    await s.service.refund('o1', 'admin-1', { reason: 'permintaan pembeli' });
     expect(s.tx.enrollment.update).not.toHaveBeenCalled();
   });
 });

@@ -5,7 +5,7 @@ import type { Request } from 'express';
 import { CurrentUser, Public, Roles, type AuthUser } from '../common/decorators.js';
 import { DokuClient } from './doku.client.js';
 import { OrdersService } from './orders.service.js';
-import { CheckoutDto, QuoteDto } from './payments.dto.js';
+import { CheckoutDto, QuoteDto, RefundDto } from './payments.dto.js';
 
 export const DOKU_NOTIFY_PATH = '/api/payments/doku/notify';
 
@@ -87,11 +87,11 @@ export class PaymentsController {
     return this.orders.reconcile(id);
   }
 
-  /** Admin: tandai order REFUNDED & cabut aksesnya (pengembalian dana dilakukan di dashboard DOKU) */
+  /** Admin: catat refund `{ reason, amount? }` (default penuh), order → REFUNDED, akses disesuaikan. Dana dikembalikan di dashboard DOKU */
   @Roles('SUPERADMIN')
   @HttpCode(200)
   @Post('admin/orders/:id/refund')
-  refund(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.orders.refund(id, u.id);
+  refund(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RefundDto) {
+    return this.orders.refund(id, u.id, dto);
   }
 }

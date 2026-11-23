@@ -88,11 +88,23 @@ describe('Checkout & notifikasi DOKU', () => {
     await notify(pro.body.orderNo, 250_000).expect(200);
     const id = async (no: string) => (await t.prisma.order.findUniqueOrThrow({ where: { orderNo: no } })).id;
     const auth = { Authorization: `Bearer ${admin}` };
-    await t.http().post(`/api/admin/orders/${await id(pro.body.orderNo)}/refund`).set(auth).expect(200);
+    await t.http().post(`/api/admin/orders/${await id(pro.body.orderNo)}/refund`).set(auth).send({ reason: 'uji refund' }).expect(200);
     expect(await access('refund')).toEqual({ status: 'ACTIVE', planCode: 'dasar', tier: 1 });
-    await t.http().post(`/api/admin/orders/${await id(dasar.body.orderNo)}/refund`).set(auth).expect(200);
+    await t.http().post(`/api/admin/orders/${await id(dasar.body.orderNo)}/refund`).set(auth).send({ reason: 'uji refund' }).expect(200);
     expect((await access('refund'))?.status).toBe('REVOKED');
-    await t.http().post(`/api/admin/orders/${await id(dasar.body.orderNo)}/refund`).set(auth).expect(409);
+    await t.http().post(`/api/admin/orders/${await id(dasar.body.orderNo)}/refund`).set(auth).send({ reason: 'uji refund' }).expect(409);
+  });
+
+  it('catatan refund: alasan wajib, sebagian, tercatat di detail order & statistik', async () => {
+    const { body } = await checkout('refund-sebagian').expect(201);
+    await notify(body.orderNo, 100_000).expect(200);
+    const id = (await t.prisma.order.findUniqueOrThrow({ where: { orderNo: body.orderNo } })).id;
+    const auth = { Authorization: `Bearer ${admin}` };
+    await t.http().post(`/api/admin/orders/${id}/refund`).set(auth).send({}).expect(400); // alasan wajib
+    await t.http().post(`/api/admin/orders/${id}/refund`).set(auth).send({ reason: 'kelebihan', amount: 999_999 }).expect(400);
+    await t.http().post(`/api/admin/orders/${id}/refund`).set(auth).send({ reason: 'kompensasi keterlambatan', amount: 40_000 }).expect(200);
+    const detail = await t.http().get(`/api/admin/orders/${id}`).set(auth).expect(200);
+    expect(detail.body).toMatchObject({ status: 'REFUNDED', refund: { amount: 40_000, reason: 'kompensasi keterlambatan', actor: { email: email('admin-bayar') } } });
   });
 
   it('kupon 100% langsung lunas tanpa DOKU; kuota kupon dihormati', async () => {

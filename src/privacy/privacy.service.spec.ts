@@ -10,6 +10,7 @@ function setup() {
   const tx = {
     order: { findMany: vi.fn().mockResolvedValue([{ id: 'o1', orderNo: 'INV-1' }, { id: 'o2', orderNo: 'INV-2' }]), updateMany: vi.fn() },
     payment: { updateMany: vi.fn() },
+    refund: { updateMany: vi.fn() },
     session: del(), userToken: del(), lessonProgress: del(), checklistProgress: del(), enrollment: del(), loginThrottle: del(),
     auditLog: { updateMany: vi.fn(), create: vi.fn() },
     user: { update: vi.fn() },
@@ -40,6 +41,7 @@ describe('PrivacyService.anonymize', () => {
     const s = setup();
     await s.service.anonymize('u1', { actorId: 'u1', by: 'self' });
     expect(s.tx.payment.updateMany).toHaveBeenCalledWith({ where: { orderId: { in: ['o1', 'o2'] } }, data: { rawResponse: Prisma.DbNull, payUrl: null } });
+    expect(s.tx.refund.updateMany).toHaveBeenCalledWith({ where: { orderId: { in: ['o1', 'o2'] } }, data: { reason: '[dihapus: permintaan pemilik data]' } });
     const sql = s.tx.$executeRaw.mock.calls[0];
     expect(sql[0].join('?')).toMatch(/UPDATE "PaymentWebhookEvent".*jsonb_build_object\('redacted', true/s);
     expect(sql[1]).toEqual(['INV-1', 'INV-2']);

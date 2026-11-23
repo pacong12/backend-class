@@ -54,6 +54,7 @@ export class AdminCommerceService {
         enrollments: { select: { id: true, status: true, planCode: true, tier: true } },
         coupon: { select: { code: true, type: true, value: true } },
         user: { select: { id: true, email: true, name: true } },
+        refund: { select: { amount: true, reason: true, createdAt: true, actor: { select: { email: true, name: true } } } },
       },
     });
     if (!order) throw new NotFoundException('Order tidak ditemukan.');

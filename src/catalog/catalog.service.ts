@@ -12,7 +12,7 @@ export class CatalogService {
   async list() {
     const products = await this.prisma.product.findMany({
       where: { isPublished: true },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
       select: {
         slug: true, title: true, description: true, coverUrl: true, compareAtPrice: true,
         plans: { where: { isActive: true }, orderBy: { tier: 'asc' }, select: { code: true, name: true, tier: true, price: true } },

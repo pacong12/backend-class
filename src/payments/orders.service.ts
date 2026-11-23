@@ -322,10 +322,18 @@ export class OrdersService {
   }
 
   /** Refund dicatat di sini; pengembalian dana sendiri dilakukan di dashboard DOKU. */
-  async refund(orderId: string, actorId: string) {
+  /**
+   * Catat refund (alasan wajib, nominal default = total; bisa sebagian) dan sesuaikan akses.
+   * Pengembalian dana sendiri dilakukan di dashboard DOKU.
+   */
+  async refund(orderId: string, actorId: string, dto: { reason: string; amount?: number }) {
     const changed = await this.prisma.$transaction(async (tx) => {
       const r = await tx.order.updateMany({ where: { id: orderId, status: 'PAID' }, data: { status: 'REFUNDED' } });
       if (r.count === 0) return false;
+      const { total } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } });
+      const amount = dto.amount ?? total;
+      if (amount > total) throw new BadRequestException(`Nominal refund melebihi total order (${total}).`);
+      await tx.refund.create({ data: { orderId, amount, reason: dto.reason.trim(), actorId } });
       // Akses yang berasal dari order ini: kembali ke paket tertinggi dari order lunas lain untuk kelas
       // yang sama (mis. refund upgrade Pro → kembali ke Dasar yang sudah dibayar); bila tidak ada, dicabut.
       const enrollments = await tx.enrollment.findMany({ where: { orderId }, select: { id: true, userId: true, productId: true } });
@@ -342,7 +350,7 @@ export class OrdersService {
             : { status: 'REVOKED' },
         });
       }
-      await tx.auditLog.create({ data: { actorId, action: 'order.refund', targetType: 'Order', targetId: orderId } });
+      await tx.auditLog.create({ data: { actorId, action: 'order.refund', targetType: 'Order', targetId: orderId, meta: { amount, reason: dto.reason.trim() } } });
       return true;
     });
     if (!changed) throw new ConflictException('Hanya order berstatus PAID yang bisa direfund.');
