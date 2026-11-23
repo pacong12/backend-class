@@ -114,6 +114,13 @@ menyertakan ID ini saat melapor masalah; cari ID yang sama di log server untuk m
 `private, no-store`. Endpoint baru otomatis `no-store`; izinkan caching hanya dengan `@CacheControl(...)`
 untuk data publik yang sama bagi semua orang.
 
+## Admin: urutan kelas & refund
+
+- `PUT /api/admin/products/order` `{ ids }` — urutan kelas di katalog (kirim semua id produk).
+- `POST /api/admin/orders/:id/refund` `{ reason, amount? }` — catat refund (alasan wajib; nominal default
+  penuh, boleh sebagian). Akses kembali ke paket lunas sebelumnya bila ada, selain itu dicabut. Dana
+  dikembalikan lewat dashboard DOKU.
+
 ## Data pribadi (UU PDP)
 
 - `GET /api/auth/me/data` — salinan seluruh data pribadi pembeli (JSON)
