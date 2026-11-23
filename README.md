@@ -137,6 +137,10 @@ Admin: `GET/POST /api/admin/products/:id/glossary`, `PATCH/DELETE /api/admin/glo
 `POST /api/admin/style-sheets/:id/entries` (`tagline, description, suitedFor, group, videoAssetId, revisionPrompt,
 fileContent, minTier`); `brandProfileEnabled` di produk. Profil brand ikut ekspor data & dihapus saat hapus akun.
 
+**Kelas contoh lengkap:** `npm run seed:remotion` membuat kelas *Remotion dari Nol* (7 modul, 29 lesson teks dengan
+potongan kode, 2 modul pertama preview, Lambda & proyek akhir khusus Pro, prompt, 18 istilah kamus, checklist, kupon
+`REMOTION20`). Aman dijalankan ulang selama kelas belum punya order. Blok `CODE` boleh punya `title` (nama file).
+
 **Seed:** `npm run seed:library` mengisi kelas-demo dengan resep gaya dari file `.md` milik pemilik (folder
 `STYLE_SEED_DIR`, bawaan folder di atas `kelas-api`; tidak disimpan di repo) dan contoh kamus istilah, tanpa
 menyentuh order/akses/progres. `seed-assets/` (aset berbayar, mis. sampel SFX) juga lokal saja.

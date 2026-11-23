@@ -25,6 +25,7 @@
     "migrate:deploy": "prisma migrate deploy",
     "seed:demo": "node --import tsx prisma/seed-demo.ts",
     "seed:library": "node --import tsx prisma/seed-library.ts",
+    "seed:remotion": "node --import tsx prisma/seed-remotion.ts",
     "data:encrypt": "node --import tsx prisma/encrypt-data.ts"
   },
   "dependencies": {
