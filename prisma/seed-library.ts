@@ -1,11 +1,13 @@
 /**
- * Perpustakaan kelas demo: resep gaya (dari file .md milik pemilik, STYLE_SEED_DIR) dan kamus istilah.
+ * Perpustakaan kelas demo: resep gaya (dari file .md milik pemilik, STYLE_SEED_DIR), kamus istilah, dan unduhan
+ * "Sampel SFX" (folder seed-assets/sampel-sfx-ngedit di-zip & diunggah ke R2; SEED_ASSETS_DIR).
  *   npm run seed:library   → mengganti gaya & kamus di kelas-demo tanpa menyentuh order, akses, atau progres
  * Juga dipanggil oleh seed:demo. Menolak berjalan di produksi.
  */
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
+import { seedSfxDownload } from './seed-sfx.js';
 import { seedLessonThumbnail } from './seed-thumbnail.js';
 import { loadStyleRecipes } from './style-recipes.js';
 
@@ -51,8 +53,9 @@ export async function seedLibrary(prisma: PrismaClient, productId: string) {
     ],
   });
   await prisma.product.update({ where: { id: productId }, data: { brandProfileEnabled: true } });
+  const sfx = await seedSfxDownload(prisma, productId);
   const thumbnail = await seedLessonThumbnail(prisma, productId, 'menyiapkan-proyek');
-  return { styles: recipes.length || 2, thumbnail };
+  return { styles: recipes.length || 2, sfx, thumbnail };
 }
 
 // Dijalankan langsung (npm run seed:library)
@@ -63,6 +66,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!product) throw new Error('Kelas "kelas-demo" belum ada; jalankan npm run seed:demo dulu.');
   const r = await seedLibrary(prisma, product.id);
   console.log(`Perpustakaan kelas-demo diperbarui: ${r.styles} gaya, kamus istilah, form brand aktif.`);
+  console.log(r.sfx);
   console.log(r.thumbnail);
   await prisma.$disconnect();
 }
