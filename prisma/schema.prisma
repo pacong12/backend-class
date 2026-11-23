@@ -236,6 +236,7 @@ model Lesson {
   position            Int
   type                LessonType @default(VIDEO)
   videoAssetId        String?
+  /// Untuk lesson teks (waktu baca) atau cadangan; lesson video memakai durasi videonya
   durationSec         Int?
   minTier             Int        @default(1)
   isPreview           Boolean    @default(false)

@@ -45,6 +45,15 @@ describe('CatalogService', () => {
     expect(p).not.toHaveProperty('modules');
   });
 
+  it('total durasi memakai durasi video bila lesson punya video', async () => {
+    const s = setup();
+    s.prisma.product.findMany.mockResolvedValue([productRow({ modules: [{ lessons: [
+      { durationSec: 100, videoAsset: { durationSec: 600 } }, // video 10 menit, isian lesson diabaikan
+      { durationSec: 300, videoAsset: null }, // lesson teks
+    ] }] })]);
+    expect((await s.service.list())[0].totalDurationSec).toBe(900);
+  });
+
   it('harga mulai kosong (null) bila belum ada paket aktif — tidak ada harga yang bisa dibeli', async () => {
     const s = setup();
     s.prisma.product.findMany.mockResolvedValue([productRow({ plans: [] })]);

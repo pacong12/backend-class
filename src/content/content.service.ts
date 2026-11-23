@@ -3,6 +3,7 @@ import type { AuthUser } from '../common/decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isSignable, StorageService } from '../storage/storage.service.js';
 import { AccessService } from './access.service.js';
+import { LESSON_DURATION_SELECT, lessonDuration } from './lesson-duration.js';
 
 /** Umur signed URL: video cukup untuk satu sesi menonton, unduhan & gambar lebih pendek. */
 export const URL_TTL = { video: 4 * 3600, image: 3600, download: 600 } as const;
@@ -71,7 +72,7 @@ export class ContentService {
           lessons: {
             where: pub,
             orderBy: { position: 'asc' },
-            select: { id: true, slug: true, title: true, summary: true, position: true, type: true, durationSec: true, minTier: true, isPreview: true, unlockAfterLessonId: true },
+            select: { id: true, slug: true, title: true, summary: true, position: true, type: true, minTier: true, isPreview: true, unlockAfterLessonId: true, ...LESSON_DURATION_SELECT },
           },
         },
       }),
@@ -86,11 +87,12 @@ export class ContentService {
       tier: access.isAdmin ? null : access.tier,
       modules: modules.map((m) => ({
         ...m,
-        lessons: m.lessons.map((l) => {
+        lessons: m.lessons.map(({ videoAsset, ...l }) => {
           const p = prog.get(l.id);
           const unlockedByOrder = !l.unlockAfterLessonId || access.isAdmin || !!prog.get(l.unlockAfterLessonId)?.completedAt;
           return {
             ...l,
+            durationSec: lessonDuration({ ...l, videoAsset }),
             locked: access.tier < Math.max(m.minTier, l.minTier) || !unlockedByOrder,
             completed: !!p?.completedAt,
             lastPositionSec: p?.lastPositionSec ?? 0,
@@ -143,6 +145,7 @@ export class ContentService {
     const { progress, checklist, videoAsset, moduleId: _m, videoAssetId: _v, unlockAfterLessonId: _u, ...rest } = lesson;
     return {
       ...rest,
+      durationSec: lessonDuration({ durationSec: rest.durationSec, videoAsset }),
       video: await this.mediaView(videoAsset, URL_TTL.video),
       checklist: checklist.map((c) => ({ id: c.id, label: c.label, done: c.progress.length > 0 })),
       completed: !!progress[0]?.completedAt,
