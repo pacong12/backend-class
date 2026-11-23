@@ -42,15 +42,19 @@ export class CreateLessonDto {
   @IsOptional() @IsString() summary?: string;
   @IsOptional() @IsEnum(LessonType) type?: LessonType;
   @IsOptional() @IsUUID() videoAssetId?: string;
+  /** Thumbnail di silabus & kurikulum: media IMAGE (boleh GIF/WebP animasi) atau VIDEO teaser pendek (≤ 60 dtk, ≤ 30 MB) */
+  @IsOptional() @IsUUID() thumbnailAssetId?: string;
   @IsOptional() @IsInt() @Min(0) durationSec?: number;
   @IsOptional() @IsInt() @Min(1) minTier?: number;
   @IsOptional() @IsBoolean() isPreview?: boolean;
   @IsOptional() @IsBoolean() isPublished?: boolean;
   @IsOptional() @IsUUID() unlockAfterLessonId?: string;
 }
-export class UpdateLessonDto extends PartialType(OmitType(CreateLessonDto, ['videoAssetId', 'unlockAfterLessonId'] as const)) {
+export class UpdateLessonDto extends PartialType(OmitType(CreateLessonDto, ['videoAssetId', 'thumbnailAssetId', 'unlockAfterLessonId'] as const)) {
   /** null = lepas video */
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() videoAssetId?: string | null;
+  /** null = hapus thumbnail */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() thumbnailAssetId?: string | null;
   /** null = hapus prasyarat */
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() unlockAfterLessonId?: string | null;
 }

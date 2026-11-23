@@ -132,6 +132,20 @@ menyertakan ID ini saat melapor masalah; cari ID yang sama di log server untuk m
 `private, no-store`. Endpoint baru otomatis `no-store`; izinkan caching hanya dengan `@CacheControl(...)`
 untuk data publik yang sama bagi semua orang.
 
+## Thumbnail lesson
+
+`thumbnail: { kind: 'IMAGE' | 'VIDEO', url, mimeType } | null` dan `thumbnailUrl` (URL gambar saja; null bila
+thumbnail berupa video) ada di setiap lesson pada silabus publik (`GET /api/catalog/:slug`) dan kurikulum
+member (`GET /api/courses/:slug`). Urutannya:
+1. Media dari admin: `PATCH /api/admin/lessons/:id { thumbnailAssetId }` — gambar (JPG/PNG/SVG, GIF/WebP animasi)
+   atau video teaser pendek (MP4/WebM di R2 atau URL https, ≤ 60 detik, ≤ 30 MB, **bukan video lesson itu sendiri**).
+   R2 → signed URL 24 jam. **Pakai ini untuk lesson berbayar saat kelas dirilis.**
+2. Thumbnail YouTube dari video lesson. URL-nya memuat id video, jadi untuk video berbayar (unlisted) id itu cukup
+   untuk menontonnya. Diatur `CATALOG_VIDEO_THUMBNAILS`: `preview` (bawaan, **pakai di produksi**) = hanya lesson
+   preview di silabus publik, dan lesson yang boleh ditonton di kurikulum member; `all` = semua lesson (hanya untuk
+   video dummy/publik).
+3. Selain itu `null`.
+
 ## Perpustakaan per kelas (member)
 
 Semua fitur milik satu kelas; kelas tanpa isi tidak punya fitur itu. `GET /api/courses/:slug` memuat

@@ -3,9 +3,10 @@ import type { AuthUser } from '../common/decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isSignable, StorageService } from '../storage/storage.service.js';
 import { AccessService } from './access.service.js';
-import { LESSON_DURATION_SELECT, lessonDuration } from './lesson-duration.js';
+import { lessonDuration } from './lesson-duration.js';
 import { LibraryService, defaultRevisionPrompt } from './library.service.js';
 import { mediaView, type MediaRow } from './media-view.js';
+import { LESSON_MEDIA_SELECT, LessonThumbnails } from './lesson-thumbnail.js';
 
 /** Umur signed URL: video cukup untuk satu sesi menonton, unduhan & gambar lebih pendek. */
 export const URL_TTL = { video: 4 * 3600, image: 3600, download: 600 } as const;
@@ -18,6 +19,7 @@ export class ContentService {
     private readonly access: AccessService,
     private readonly storage: StorageService,
     private readonly library: LibraryService,
+    private readonly thumbnails: LessonThumbnails,
   ) {}
 
   private mediaView(asset: MediaRow | null, ttlSec: number) {
@@ -66,7 +68,7 @@ export class ContentService {
           lessons: {
             where: pub,
             orderBy: { position: 'asc' },
-            select: { id: true, slug: true, title: true, summary: true, position: true, type: true, minTier: true, isPreview: true, unlockAfterLessonId: true, ...LESSON_DURATION_SELECT },
+            select: { id: true, slug: true, title: true, summary: true, position: true, type: true, minTier: true, unlockAfterLessonId: true, ...LESSON_MEDIA_SELECT },
           },
         },
       }),
@@ -80,20 +82,23 @@ export class ContentService {
       id: product.id, slug: product.slug, title: product.title, description: product.description, coverUrl: product.coverUrl,
       tier: access.isAdmin ? null : access.tier,
       features: await this.library.features(product.id, access, product.brandProfileEnabled),
-      modules: modules.map((m) => ({
+      modules: await Promise.all(modules.map(async (m) => ({
         ...m,
-        lessons: m.lessons.map(({ videoAsset, ...l }) => {
+        lessons: await Promise.all(m.lessons.map(async ({ videoAsset, thumbnailAsset, ...l }) => {
           const p = prog.get(l.id);
           const unlockedByOrder = !l.unlockAfterLessonId || access.isAdmin || !!prog.get(l.unlockAfterLessonId)?.completedAt;
+          // Tier cukup = boleh menonton videonya, jadi thumbnail YouTube boleh ditampilkan
+          const tierOk = access.tier >= Math.max(m.minTier, l.minTier);
           return {
             ...l,
             durationSec: lessonDuration({ ...l, videoAsset }),
-            locked: access.tier < Math.max(m.minTier, l.minTier) || !unlockedByOrder,
+            locked: !tierOk || !unlockedByOrder,
             completed: !!p?.completedAt,
             lastPositionSec: p?.lastPositionSec ?? 0,
+            ...(await this.thumbnails.view({ isPreview: l.isPreview, videoAsset, thumbnailAsset }, tierOk)),
           };
-        }),
-      })),
+        })),
+      }))),
     };
   }
 
