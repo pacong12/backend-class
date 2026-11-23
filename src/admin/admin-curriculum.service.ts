@@ -52,18 +52,28 @@ export class AdminCurriculumService {
   }
 
   async createLesson(actor: AuthUser, moduleId: string, dto: D.CreateLessonDto) {
+    await this.assertImage(dto.thumbnailAssetId);
     if (dto.unlockAfterLessonId) await this.assertUnlockTarget(null, moduleId, dto.unlockAfterLessonId);
     const position = await nextPosition(this.prisma.lesson.aggregate({ where: { moduleId }, _max: { position: true } }));
     return this.writer.save(actor, 'lesson.create', 'Lesson', () => this.prisma.lesson.create({ data: { ...dto, moduleId, position } }));
   }
 
   async updateLesson(actor: AuthUser, id: string, dto: D.UpdateLessonDto) {
+    await this.assertImage(dto.thumbnailAssetId);
     if (dto.unlockAfterLessonId) {
       const lesson = await this.prisma.lesson.findUnique({ where: { id }, select: { moduleId: true } });
       if (!lesson) throw new NotFoundException('Data tidak ditemukan.');
       await this.assertUnlockTarget(id, lesson.moduleId, dto.unlockAfterLessonId);
     }
     return this.writer.save(actor, 'lesson.update', 'Lesson', () => this.prisma.lesson.update({ where: { id }, data: dto }));
+  }
+
+  /** Thumbnail harus media gambar */
+  private async assertImage(assetId?: string | null) {
+    if (!assetId) return;
+    const a = await this.prisma.mediaAsset.findUnique({ where: { id: assetId }, select: { kind: true } });
+    if (!a) throw new NotFoundException('Media thumbnail tidak ditemukan.');
+    if (a.kind !== 'IMAGE') throw new BadRequestException('Thumbnail harus media bertipe IMAGE.');
   }
 
   removeLesson(actor: AuthUser, id: string) {

@@ -223,11 +223,12 @@ model MediaAsset {
   durationSec Int?
   createdAt   DateTime      @default(now())
 
-  lessons         Lesson[]
-  downloads       Download[]
-  styleEntries    StyleEntry[]   @relation("StylePreview")
-  styleVideos     StyleEntry[]   @relation("StyleVideo")
-  glossaryVisuals GlossaryTerm[] @relation("GlossaryVisual")
+  lessons          Lesson[]       @relation("LessonVideo")
+  lessonThumbnails Lesson[]       @relation("LessonThumbnail")
+  downloads        Download[]
+  styleEntries     StyleEntry[]   @relation("StylePreview")
+  styleVideos      StyleEntry[]   @relation("StyleVideo")
+  glossaryVisuals  GlossaryTerm[] @relation("GlossaryVisual")
 
   // Pembersih upload batal (harian)
   @@index([provider, createdAt])
@@ -257,6 +258,8 @@ model Lesson {
   position            Int
   type                LessonType @default(VIDEO)
   videoAssetId        String?
+  /// Gambar thumbnail (media IMAGE) di silabus & kurikulum; diutamakan di atas thumbnail video
+  thumbnailAssetId    String?
   /// Untuk lesson teks (waktu baca) atau cadangan; lesson video memakai durasi videonya
   durationSec         Int?
   minTier             Int        @default(1)
@@ -266,15 +269,16 @@ model Lesson {
   createdAt           DateTime   @default(now())
   updatedAt           DateTime   @updatedAt
 
-  module      Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  videoAsset  MediaAsset?      @relation(fields: [videoAssetId], references: [id], onDelete: SetNull)
-  unlockAfter Lesson?          @relation("LessonUnlock", fields: [unlockAfterLessonId], references: [id], onDelete: SetNull)
-  unlocks     Lesson[]         @relation("LessonUnlock")
-  blocks      LessonBlock[]
-  resources   LessonResource[]
-  progress    LessonProgress[]
-  prompts     Prompt[]
-  checklist   ChecklistItem[]
+  module         Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  videoAsset     MediaAsset?      @relation("LessonVideo", fields: [videoAssetId], references: [id], onDelete: SetNull)
+  thumbnailAsset MediaAsset?      @relation("LessonThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  unlockAfter    Lesson?          @relation("LessonUnlock", fields: [unlockAfterLessonId], references: [id], onDelete: SetNull)
+  unlocks        Lesson[]         @relation("LessonUnlock")
+  blocks         LessonBlock[]
+  resources      LessonResource[]
+  progress       LessonProgress[]
+  prompts        Prompt[]
+  checklist      ChecklistItem[]
 
   @@unique([moduleId, slug])
   @@unique([moduleId, position])

@@ -1,13 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { LESSON_DURATION_SELECT, lessonDuration } from '../content/lesson-duration.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { LESSON_MEDIA_SELECT, LessonThumbnails } from '../content/lesson-thumbnail.js';
 
 const PUBLISHED_LESSONS = { where: { isPublished: true }, orderBy: { position: 'asc' as const } };
 
 /** Data untuk halaman jualan. Hanya kelas & paket yang terbit; isi materi tidak pernah dikirim. */
 @Injectable()
 export class CatalogService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly thumbnails: LessonThumbnails,
+  ) {}
 
   async list() {
     const products = await this.prisma.product.findMany({
@@ -36,7 +40,7 @@ export class CatalogService {
             lessons: {
               ...PUBLISHED_LESSONS,
               // Silabus saja: judul & durasi. id hanya untuk lesson preview (boleh ditonton tanpa membeli).
-              select: { id: true, title: true, type: true, minTier: true, isPreview: true, ...LESSON_DURATION_SELECT },
+              select: { id: true, title: true, type: true, minTier: true, ...LESSON_MEDIA_SELECT },
             },
           },
         },
@@ -48,12 +52,13 @@ export class CatalogService {
       ...rest,
       ...this.stats(modules),
       startingPrice: this.startingPrice(rest),
-      curriculum: modules.map((m) => ({
+      curriculum: await Promise.all(modules.map(async (m) => ({
         ...m,
-        lessons: m.lessons.map(({ id, isPreview, videoAsset, ...l }) => ({
+        lessons: await Promise.all(m.lessons.map(async ({ id, isPreview, videoAsset, thumbnailAsset, ...l }) => ({
           ...l, durationSec: lessonDuration({ ...l, videoAsset }), isPreview, previewLessonId: isPreview ? id : null,
-        })),
-      })),
+          thumbnailUrl: await this.thumbnails.url({ isPreview, videoAsset, thumbnailAsset }),
+        }))),
+      }))),
     };
   }
 
