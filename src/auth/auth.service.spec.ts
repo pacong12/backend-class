@@ -3,6 +3,11 @@ import * as argon2 from 'argon2';
 import { createHash } from 'node:crypto';
 import { TooManyAttemptsException } from '../common/too-many-attempts.exception.js';
 import { AuthService } from './auth.service.js';
+import { testPassword } from '../test-utils/passwords.js';
+
+const RIGHT = testPassword('benar');
+const WRONG = testPassword('salah');
+const NEW_PW = testPassword('baru');
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
@@ -24,40 +29,40 @@ function setup() {
 describe('AuthService', () => {
   let hash: string;
   beforeAll(async () => {
-    hash = await argon2.hash('benar-123');
+    hash = await argon2.hash(RIGHT);
   });
 
   describe('login', () => {
     it('menolak email yang tidak terdaftar', async () => {
       const { service, prisma } = setup();
       prisma.user.findUnique.mockResolvedValue(null);
-      await expect(service.login('x@a.com', 'benar-123', {})).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.login('x@a.com', RIGHT, {})).rejects.toBeInstanceOf(UnauthorizedException);
     });
 
     it('menolak password salah', async () => {
       const { service, prisma } = setup();
       prisma.user.findUnique.mockResolvedValue({ id: 'u1', role: 'USER', isActive: true, passwordHash: hash });
-      await expect(service.login('a@a.com', 'salah', {})).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.login('a@a.com', WRONG, {})).rejects.toBeInstanceOf(UnauthorizedException);
       expect(prisma.session.create).not.toHaveBeenCalled();
     });
 
     it('menolak akun nonaktif walau password benar', async () => {
       const { service, prisma } = setup();
       prisma.user.findUnique.mockResolvedValue({ id: 'u1', role: 'USER', isActive: false, passwordHash: hash });
-      await expect(service.login('a@a.com', 'benar-123', {})).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.login('a@a.com', RIGHT, {})).rejects.toBeInstanceOf(UnauthorizedException);
     });
 
     it('menormalkan email sebelum mencari', async () => {
       const { service, prisma } = setup();
       prisma.user.findUnique.mockResolvedValue(null);
-      await service.login('  Budi@Contoh.COM ', 'x', {}).catch(() => undefined);
+      await service.login('  Budi@Contoh.COM ', WRONG, {}).catch(() => undefined);
       expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { email: 'budi@contoh.com' } });
     });
 
     it('menerbitkan token dan menyimpan hash refresh token, bukan token mentah', async () => {
       const { service, prisma, jwt } = setup();
       prisma.user.findUnique.mockResolvedValue({ id: 'u1', role: 'USER', isActive: true, passwordHash: hash });
-      const res = await service.login('a@a.com', 'benar-123', { ip: '1.2.3.4', userAgent: 'vitest' });
+      const res = await service.login('a@a.com', RIGHT, { ip: '1.2.3.4', userAgent: 'vitest' });
 
       expect(res.accessToken).toBe('access.jwt');
       expect(res.expiresIn).toBeGreaterThan(890);
@@ -101,7 +106,7 @@ describe('AuthService', () => {
     it('token verifikasi email tidak bisa dipakai untuk mengganti password', async () => {
       const { service, prisma } = setup();
       prisma.userToken.findUnique.mockResolvedValue({ id: 't1', userId: 'u1', purpose: 'EMAIL_VERIFICATION', usedAt: null, expiresAt: new Date(Date.now() + 60_000) });
-      await expect(service.setPasswordWithToken('tok', 'password-baru')).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.setPasswordWithToken('tok', NEW_PW)).rejects.toBeInstanceOf(BadRequestException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
@@ -112,17 +117,17 @@ describe('AuthService', () => {
     ])('menolak token yang %s', async (_, rec) => {
       const { service, prisma } = setup();
       prisma.userToken.findUnique.mockResolvedValue(rec);
-      await expect(service.setPasswordWithToken('tok', 'password-baru')).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.setPasswordWithToken('tok', NEW_PW)).rejects.toBeInstanceOf(BadRequestException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
     it('mengganti password, menandai token terpakai, dan mencabut semua sesi', async () => {
       const { service, prisma } = setup();
       prisma.userToken.findUnique.mockResolvedValue({ id: 't1', userId: 'u1', purpose: 'PASSWORD_RESET', usedAt: null, expiresAt: new Date(Date.now() + 60_000) });
-      await service.setPasswordWithToken('tok', 'password-baru');
+      await service.setPasswordWithToken('tok', NEW_PW);
 
       const newHash = prisma.user.update.mock.calls[0][0].data.passwordHash;
-      expect(await argon2.verify(newHash, 'password-baru')).toBe(true);
+      expect(await argon2.verify(newHash, NEW_PW)).toBe(true);
       expect(prisma.userToken.updateMany).toHaveBeenCalledWith({ where: { id: 't1', usedAt: null }, data: { usedAt: expect.any(Date) } });
       expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { userId: 'u1', revokedAt: null }, data: { revokedAt: expect.any(Date) } });
       // membuka tautan dari email membuktikan pemilik email
@@ -141,7 +146,7 @@ describe('AuthService', () => {
   it('changePassword menolak password lama yang salah', async () => {
     const { service, prisma } = setup();
     prisma.user.findUniqueOrThrow.mockResolvedValue({ id: 'u1', passwordHash: hash });
-    await expect(service.changePassword('u1', 'salah', 'baru-12345')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.changePassword('u1', WRONG, NEW_PW)).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
@@ -149,7 +154,7 @@ describe('AuthService', () => {
     it('saat login, sesi kedaluwarsa dan sesi yang dicabut > 7 hari milik user itu dihapus', async () => {
       const { service, prisma } = setup();
       prisma.user.findUnique.mockResolvedValue({ id: 'u1', role: 'USER', isActive: true, passwordHash: hash });
-      await service.login('a@a.com', 'benar-123', {});
+      await service.login('a@a.com', RIGHT, {});
       const where = prisma.session.deleteMany.mock.calls[0][0].where;
       expect(where.userId).toBe('u1');
       const [expired, revoked] = where.OR;
@@ -160,7 +165,7 @@ describe('AuthService', () => {
     it('sesi yang baru dibuat tidak ikut terhapus (pembersihan dilakukan sebelum membuat sesi baru)', async () => {
       const { service, prisma } = setup();
       prisma.user.findUnique.mockResolvedValue({ id: 'u1', role: 'USER', isActive: true, passwordHash: hash });
-      await service.login('a@a.com', 'benar-123', {});
+      await service.login('a@a.com', RIGHT, {});
       expect(prisma.session.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(prisma.session.create.mock.invocationCallOrder[0]);
     });
 
@@ -223,7 +228,7 @@ describe('AuthService', () => {
       const { service, prisma } = setup();
       prisma.userToken.findUnique.mockResolvedValue({ id: 't1', userId: 'u1', purpose: 'PASSWORD_RESET', usedAt: null, expiresAt: new Date(Date.now() + 60_000) });
       prisma.userToken.updateMany.mockResolvedValue({ count: 0 });
-      await expect(service.setPasswordWithToken('tok', 'password-baru')).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.setPasswordWithToken('tok', NEW_PW)).rejects.toBeInstanceOf(BadRequestException);
       expect(prisma.user.update).not.toHaveBeenCalled();
       expect(prisma.session.updateMany).not.toHaveBeenCalled();
     });
@@ -235,7 +240,7 @@ describe('AuthService', () => {
     const time = async (user: unknown) => {
       prisma.user.findUnique.mockResolvedValue(user);
       const t = performance.now();
-      await service.login('a@a.com', 'salah', {}).catch(() => undefined);
+      await service.login('a@a.com', WRONG, {}).catch(() => undefined);
       return performance.now() - t;
     };
     await time(null); // pemanasan: hash pembanding dibuat sekali
@@ -251,7 +256,7 @@ describe('AuthService', () => {
     it('percobaan di atas batas ditolak 429 sebelum password diperiksa', async () => {
       const { service, prisma, loginThrottle } = setup();
       loginThrottle.registerAttempt.mockRejectedValue(new TooManyAttemptsException(600));
-      await expect(service.login(' Budi@A.com ', 'benar-123', {})).rejects.toBeInstanceOf(TooManyAttemptsException);
+      await expect(service.login(' Budi@A.com ', RIGHT, {})).rejects.toBeInstanceOf(TooManyAttemptsException);
       expect(loginThrottle.registerAttempt).toHaveBeenCalledWith('budi@a.com');
       expect(prisma.user.findUnique).not.toHaveBeenCalled();
     });
@@ -263,7 +268,7 @@ describe('AuthService', () => {
     ])('%s: percobaan dihitung (email dinormalkan) dan kunci tidak dibuka', async (_, user) => {
       const { service, prisma, loginThrottle } = setup();
       prisma.user.findUnique.mockResolvedValue(user);
-      await service.login('Budi@A.com', user && user.isActive ? 'salah' : 'benar-123', {}).catch(() => undefined);
+      await service.login('Budi@A.com', user && user.isActive ? WRONG : RIGHT, {}).catch(() => undefined);
       expect(loginThrottle.registerAttempt).toHaveBeenCalledWith('budi@a.com');
       expect(loginThrottle.clear).not.toHaveBeenCalled();
     });
@@ -271,7 +276,7 @@ describe('AuthService', () => {
     it('login berhasil membuka kunci', async () => {
       const { service, prisma, loginThrottle } = setup();
       prisma.user.findUnique.mockResolvedValue(known());
-      await service.login('budi@a.com', 'benar-123', {});
+      await service.login('budi@a.com', RIGHT, {});
       expect(loginThrottle.registerAttempt).toHaveBeenCalledOnce();
       expect(loginThrottle.clear).toHaveBeenCalledWith('budi@a.com');
     });
@@ -280,7 +285,7 @@ describe('AuthService', () => {
       const { service, prisma, loginThrottle } = setup();
       prisma.userToken.findUnique.mockResolvedValue({ id: 't1', userId: 'u1', purpose: 'PASSWORD_RESET', usedAt: null, expiresAt: new Date(Date.now() + 60_000) });
       prisma.user.update.mockResolvedValue({ email: 'budi@a.com' });
-      await service.setPasswordWithToken('tok', 'password-baru');
+      await service.setPasswordWithToken('tok', NEW_PW);
       expect(loginThrottle.clear).toHaveBeenCalledWith('budi@a.com');
     });
   });

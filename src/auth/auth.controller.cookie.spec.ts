@@ -1,6 +1,9 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { AuthController } from './auth.controller.js';
 import { REFRESH_COOKIE } from './refresh-cookie.js';
+import { testPassword } from '../test-utils/passwords.js';
+
+const PW = testPassword();
 
 const tokens = { accessToken: 'access.jwt', refreshToken: 'rt-baru', expiresIn: 900, refreshTtlDays: 30 };
 
@@ -23,7 +26,7 @@ describe('Refresh token di cookie httpOnly', () => {
 
   it('login: body hanya access token; refresh token dipasang sebagai cookie httpOnly', async () => {
     const { ctrl, res, req } = setup();
-    const body = await ctrl.login({ email: 'a@a.com', password: 'x' }, req(), res as any);
+    const body = await ctrl.login({ email: 'a@a.com', password: PW }, req(), res as any);
     expect(body).toEqual({ accessToken: 'access.jwt', expiresIn: 900 });
     expect(body).not.toHaveProperty('refreshToken');
     expect(res.cookie).toHaveBeenCalledWith(REFRESH_COOKIE, 'rt-baru', expect.objectContaining({
@@ -34,9 +37,9 @@ describe('Refresh token di cookie httpOnly', () => {
   it('cookie Secure di produksi, tidak di development (localhost HTTP)', async () => {
     const { ctrl, res, req } = setup();
     process.env.NODE_ENV = 'production';
-    await ctrl.login({ email: 'a@a.com', password: 'x' }, req(), res as any);
+    await ctrl.login({ email: 'a@a.com', password: PW }, req(), res as any);
     process.env.NODE_ENV = 'development';
-    await ctrl.login({ email: 'a@a.com', password: 'x' }, req(), res as any);
+    await ctrl.login({ email: 'a@a.com', password: PW }, req(), res as any);
     expect(res.cookie.mock.calls.map((c: any[]) => c[2].secure)).toEqual([true, false]);
   });
 
@@ -77,7 +80,7 @@ describe('Refresh token di cookie httpOnly', () => {
 
   it('ganti password: semua sesi dicabut, cookie ikut dihapus', async () => {
     const { ctrl, res } = setup();
-    await ctrl.changePassword({ id: 'u1', email: 'a@a.com', role: 'USER' }, { currentPassword: 'a', newPassword: 'b-12345678' }, res as any);
+    await ctrl.changePassword({ id: 'u1', email: 'a@a.com', role: 'USER' }, { currentPassword: PW, newPassword: testPassword('baru') }, res as any);
     expect(res.clearCookie).toHaveBeenCalled();
   });
 });
