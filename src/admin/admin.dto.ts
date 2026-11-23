@@ -1,8 +1,6 @@
 import { OmitType, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import {
-  ArrayMaxSize, IsArray, IsBoolean, IsDefined, IsEnum, IsInt, IsOptional, IsString, IsUUID, IsUrl, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
-} from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDefined, IsEnum, IsInt, IsOptional, IsString, IsUUID, IsUrl, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { BlockType, LessonType, MediaKind, MediaProvider } from '../generated/prisma/enums.js';
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -15,6 +13,8 @@ export class CreateProductDto {
   @IsOptional() @IsUrl() coverUrl?: string;
   @IsOptional() @IsInt() @Min(0) compareAtPrice?: number;
   @IsOptional() @IsBoolean() isPublished?: boolean;
+  /** Aktifkan form "Brand kamu" untuk member kelas ini */
+  @IsOptional() @IsBoolean() brandProfileEnabled?: boolean;
 }
 export class UpdateProductDto extends PartialType(CreateProductDto) {}
 
@@ -135,13 +135,42 @@ export class CreateStyleSheetDto {
 export class UpdateStyleSheetDto extends PartialType(CreateStyleSheetDto) {}
 
 export class CreateStyleEntryDto {
-  @IsString() name: string;
+  @IsString() @MaxLength(120) name: string;
+  @IsOptional() @IsString() @MaxLength(160) tagline?: string;
+  @IsOptional() @IsString() @MaxLength(2000) description?: string;
+  @IsOptional() @IsString() @MaxLength(500) suitedFor?: string;
+  /** Kelompok tampilan bebas, mis. Terang / Berani / Gelap / Kertas */
+  @IsOptional() @IsString() @MaxLength(40) group?: string;
   @IsOptional() @IsUUID() previewAssetId?: string;
+  /** Video contoh (media VIDEO) */
+  @IsOptional() @IsUUID() videoAssetId?: string;
   @IsOptional() @IsString() promptText?: string;
+  /** "Salin prompt"; kosong = dibuat otomatis dari nama gaya */
+  @IsOptional() @IsString() @MaxLength(2000) revisionPrompt?: string;
+  /** Isi file resep gaya (.md) untuk "Unduh gaya", maks 200 KB */
+  @IsOptional() @IsString() @MaxLength(200_000) fileContent?: string;
   @IsOptional() settings?: Record<string, unknown>;
   @IsOptional() @IsArray() @IsString({ each: true }) tags?: string[];
+  @IsOptional() @IsInt() @Min(1) minTier?: number;
 }
 export class UpdateStyleEntryDto extends PartialType(CreateStyleEntryDto) {}
+
+// ── Kamus istilah ──
+export class CreateGlossaryTermDto {
+  @IsString() @MaxLength(80) term: string;
+  /** Mis. Dasar, Lapisan, Transisi, Gerak, Teks, Suara, Format */
+  @IsString() @MaxLength(40) category: string;
+  @IsString() @MaxLength(2000) definition: string;
+  /** Contoh kalimat "Bilang ke Claude" */
+  @IsOptional() @IsString() @MaxLength(500) example?: string;
+  /** Lesson di kelas yang sama yang membahas istilah ini */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID('all', { each: true }) lessonIds?: string[];
+  @IsOptional() @IsUUID() visualAssetId?: string;
+  @IsOptional() @IsInt() @Min(1) minTier?: number;
+  @IsOptional() @IsInt() @Min(0) position?: number;
+  @IsOptional() @IsBoolean() isPublished?: boolean;
+}
+export class UpdateGlossaryTermDto extends PartialType(CreateGlossaryTermDto) {}
 
 // ── Checklist ──
 export class CreateChecklistItemDto {

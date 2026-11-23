@@ -22,3 +22,6 @@ npm-debug.log*
 .vscode/*
 !.vscode/extensions.json
 *.pem
+
+# Aset seed milik pemilik kelas (konten berbayar, biner besar): lokal saja, tidak di-commit
+seed-assets/

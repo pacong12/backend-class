@@ -23,7 +23,7 @@ function setup() {
   };
   const access = { resolve: vi.fn(), requireProduct: vi.fn() };
   const storage = { readUrl: vi.fn(async (key: string, ttl: number, as?: string) => ({ url: `https://r2.test/${key}?ttl=${ttl}${as ? `&as=${as}` : ''}`, expiresAt: new Date(Date.now() + ttl * 1000) })) };
-  return { service: new ContentService(prisma as any, access as any, storage as any), prisma, access, storage };
+  return { service: new ContentService(prisma as any, access as any, storage as any, { features: vi.fn().mockResolvedValue({}) } as any), prisma, access, storage };
 }
 
 describe('ContentService – akses lesson (via setProgress)', () => {

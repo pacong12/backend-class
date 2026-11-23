@@ -4,11 +4,12 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { isSignable, StorageService } from '../storage/storage.service.js';
 import { AccessService } from './access.service.js';
 import { LESSON_DURATION_SELECT, lessonDuration } from './lesson-duration.js';
+import { LibraryService, defaultRevisionPrompt } from './library.service.js';
+import { mediaView, type MediaRow } from './media-view.js';
 
 /** Umur signed URL: video cukup untuk satu sesi menonton, unduhan & gambar lebih pendek. */
 export const URL_TTL = { video: 4 * 3600, image: 3600, download: 600 } as const;
 
-type MediaRow = { kind: string; provider: string; ref: string; durationSec?: number | null };
 
 @Injectable()
 export class ContentService {
@@ -16,18 +17,11 @@ export class ContentService {
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
     private readonly storage: StorageService,
+    private readonly library: LibraryService,
   ) {}
 
-  /**
-   * Bentuk media untuk member. File di R2 → signed URL (key asli tidak pernah dikirim).
-   * Provider lain (Bunny/Vimeo/Cloudflare Stream) memakai id embed yang memang untuk pemutar.
-   */
-  private async mediaView(asset: MediaRow | null, ttlSec: number) {
-    if (!asset) return null;
-    const base = { kind: asset.kind, provider: asset.provider, durationSec: asset.durationSec ?? null };
-    if (!isSignable(asset.provider)) return { ...base, ref: asset.ref };
-    const signed = await this.storage.readUrl(asset.ref, ttlSec);
-    return { ...base, url: signed.url, expiresAt: signed.expiresAt };
+  private mediaView(asset: MediaRow | null, ttlSec: number) {
+    return mediaView(this.storage, asset, ttlSec);
   }
 
   // ───────── Kelas ─────────
@@ -85,6 +79,7 @@ export class ContentService {
     return {
       id: product.id, slug: product.slug, title: product.title, description: product.description, coverUrl: product.coverUrl,
       tier: access.isAdmin ? null : access.tier,
+      features: await this.library.features(product.id, access, product.brandProfileEnabled),
       modules: modules.map((m) => ({
         ...m,
         lessons: m.lessons.map(({ videoAsset, ...l }) => {
@@ -177,10 +172,10 @@ export class ContentService {
         prompts: {
           where: { minTier: { lte: access.tier }, ...(access.isAdmin ? {} : { isPublished: true }) },
           orderBy: { position: 'asc' },
-          select: { id: true, title: true, description: true, content: true, tags: true, lessonId: true },
+          select: { id: true, title: true, description: true, content: true, tags: true, lessonId: true, favorites: { where: { userId: user.id }, select: { userId: true } } },
         },
       },
-    });
+    }).then((cats) => cats.map((c) => ({ ...c, prompts: c.prompts.map(({ favorites, ...p }) => ({ ...p, favorite: favorites.length > 0 })) })));
   }
 
   async listDownloads(user: AuthUser, slug: string) {
@@ -206,12 +201,33 @@ export class ContentService {
       orderBy: { position: 'asc' },
       select: {
         id: true, title: true, description: true,
-        entries: { orderBy: { position: 'asc' }, select: { id: true, name: true, promptText: true, settings: true, tags: true, previewAsset: { select: { kind: true, provider: true, ref: true } } } },
+        entries: {
+          where: { minTier: { lte: access.tier } },
+          orderBy: { position: 'asc' },
+          select: {
+            id: true, name: true, tagline: true, description: true, suitedFor: true, group: true, tags: true, promptText: true, revisionPrompt: true, settings: true,
+            previewAsset: { select: { kind: true, provider: true, ref: true } },
+            videoAsset: { select: { kind: true, provider: true, ref: true, durationSec: true } },
+          },
+        },
       },
     });
+    // Isi file resep (≈20 KB per gaya) tidak ikut dimuat; cukup tahu mana yang punya file
+    const withFile = new Set(
+      (await this.prisma.styleEntry.findMany({
+        where: { id: { in: sheets.flatMap((sh) => sh.entries.map((e) => e.id)) }, fileContent: { not: null } },
+        select: { id: true },
+      })).map((e) => e.id),
+    );
     return Promise.all(sheets.map(async (sheet) => ({
       ...sheet,
-      entries: await Promise.all(sheet.entries.map(async ({ previewAsset, ...e }) => ({ ...e, preview: await this.mediaView(previewAsset, URL_TTL.image) }))),
+      entries: await Promise.all(sheet.entries.map(async ({ previewAsset, videoAsset, revisionPrompt, ...e }) => ({
+        ...e,
+        hasFile: withFile.has(e.id),
+        revisionPrompt: revisionPrompt || defaultRevisionPrompt(e.name),
+        preview: await this.mediaView(previewAsset, URL_TTL.image),
+        video: await this.mediaView(videoAsset, URL_TTL.video),
+      }))),
     })));
   }
 

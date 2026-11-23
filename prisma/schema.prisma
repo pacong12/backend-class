@@ -1,6 +1,6 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
   // Ditetapkan eksplisit: tanpa ini Prisma menebak dari tsconfig.json, dan di build Docker
   // (generate jalan sebelum tsconfig disalin) hasilnya import ".ts" yang gagal di runtime.
   runtime             = "nodejs"
@@ -82,29 +82,31 @@ enum CouponType {
 
 // ───────────── Auth ─────────────
 model User {
-  id           String    @id @default(uuid())
-  email        String    @unique
-  passwordHash String
-  name         String
-  phone        String?
-  role         Role      @default(USER)
-  isActive     Boolean   @default(true)
+  id                   String    @id @default(uuid())
+  email                String    @unique
+  passwordHash         String
+  name                 String
+  phone                String?
+  role                 Role      @default(USER)
+  isActive             Boolean   @default(true)
   /// Kosong = email belum terbukti milik pemilik akun (daftar sendiri tanpa klik tautan verifikasi)
-  emailVerifiedAt DateTime?
+  emailVerifiedAt      DateTime?
   /// Password diganti / sesi dicabut paksa: access token yang terbit sebelum waktu ini ditolak
   credentialsChangedAt DateTime?
-  lastLoginAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  lastLoginAt          DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
-  sessions           Session[]
-  tokens             UserToken[]
-  enrollments        Enrollment[]
-  orders             Order[]
-  lessonProgress     LessonProgress[]
-  checklistProgress  ChecklistProgress[]
-  auditLogs          AuditLog[]
-  refundsProcessed   Refund[]
+  sessions          Session[]
+  tokens            UserToken[]
+  enrollments       Enrollment[]
+  orders            Order[]
+  lessonProgress    LessonProgress[]
+  checklistProgress ChecklistProgress[]
+  auditLogs         AuditLog[]
+  refundsProcessed  Refund[]
+  brandProfiles     BrandProfile[]
+  promptFavorites   PromptFavorite[]
 }
 
 model Session {
@@ -140,21 +142,22 @@ model UserToken {
   @@index([userId, purpose])
 }
 
-
 // ───────────── Produk & akses ─────────────
 model Product {
-  id             String   @id @default(uuid())
-  slug           String   @unique
+  id                  String   @id @default(uuid())
+  slug                String   @unique
   /// Urutan tampil di katalog (kecil = lebih dulu)
-  position       Int      @default(0)
-  title          String
-  description    String?
-  coverUrl       String?
+  position            Int      @default(0)
+  title               String
+  description         String?
+  coverUrl            String?
   /// Harga coret di halaman jualan (opsional). Harga yang ditagihkan selalu dari ProductPlan.
-  compareAtPrice Int?
-  isPublished    Boolean  @default(false)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  compareAtPrice      Int?
+  isPublished         Boolean  @default(false)
+  /// Kelas ini punya form "Brand kamu" (profil brand per member)
+  brandProfileEnabled Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   plans            ProductPlan[]
   enrollments      Enrollment[]
@@ -163,6 +166,8 @@ model Product {
   downloadGroups   DownloadGroup[]
   styleSheets      StyleSheet[]
   checklistItems   ChecklistItem[]
+  glossaryTerms    GlossaryTerm[]
+  brandProfiles    BrandProfile[]
   orderItems       OrderItem[]
   coupons          Coupon[]
 
@@ -218,9 +223,11 @@ model MediaAsset {
   durationSec Int?
   createdAt   DateTime      @default(now())
 
-  lessons       Lesson[]
-  downloads     Download[]
-  styleEntries  StyleEntry[]
+  lessons         Lesson[]
+  downloads       Download[]
+  styleEntries    StyleEntry[]   @relation("StylePreview")
+  styleVideos     StyleEntry[]   @relation("StyleVideo")
+  glossaryVisuals GlossaryTerm[] @relation("GlossaryVisual")
 
   // Pembersih upload batal (harian)
   @@index([provider, createdAt])
@@ -322,8 +329,9 @@ model Prompt {
   minTier     Int      @default(1)
   isPublished Boolean  @default(false)
 
-  category PromptCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  lesson   Lesson?        @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  category  PromptCategory   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  lesson    Lesson?          @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  favorites PromptFavorite[]
 
   @@index([categoryId])
   @@index([lessonId])
@@ -375,16 +383,85 @@ model StyleEntry {
   id             String   @id @default(uuid())
   sheetId        String
   name           String
+  /// Kalimat singkat di kartu, mis. "Bersih, terang, terasa mahal"
+  tagline        String?
+  description    String?
+  /// Untuk konten seperti apa gaya ini cocok
+  suitedFor      String?
+  /// Kelompok tampilan bebas, mis. Terang / Berani / Gelap / Kertas
+  group          String?
   previewAssetId String?
+  /// Video contoh hasil gaya ini
+  videoAssetId   String?
   promptText     String?
+  /// Teks "Salin prompt"; kosong = dibuat otomatis dari nama gaya
+  revisionPrompt String?
+  /// Isi file resep gaya (.md) untuk "Unduh gaya"; maks 200 KB
+  fileContent    String?
   settings       Json     @default("{}")
   tags           String[]
+  minTier        Int      @default(1)
   position       Int      @default(0)
 
   sheet        StyleSheet  @relation(fields: [sheetId], references: [id], onDelete: Cascade)
-  previewAsset MediaAsset? @relation(fields: [previewAssetId], references: [id], onDelete: SetNull)
+  previewAsset MediaAsset? @relation("StylePreview", fields: [previewAssetId], references: [id], onDelete: SetNull)
+  videoAsset   MediaAsset? @relation("StyleVideo", fields: [videoAssetId], references: [id], onDelete: SetNull)
 
   @@index([sheetId])
+}
+
+/// Kamus istilah per kelas ("Kamus editing")
+model GlossaryTerm {
+  id            String   @id @default(uuid())
+  productId     String
+  term          String
+  /// Mis. Dasar, Lapisan, Transisi, Gerak, Teks, Suara, Format
+  category      String
+  definition    String
+  /// Contoh kalimat "Bilang ke Claude"
+  example       String?
+  /// Lesson yang membahas istilah ini (id lesson di kelas yang sama)
+  lessonIds     String[]
+  visualAssetId String?
+  minTier       Int      @default(1)
+  position      Int      @default(0)
+  isPublished   Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  visualAsset MediaAsset? @relation("GlossaryVisual", fields: [visualAssetId], references: [id], onDelete: SetNull)
+
+  @@unique([productId, term])
+  @@index([productId, category, position])
+}
+
+/// Profil brand member untuk satu kelas ("Brand kamu"); frontend membuat gaya.md dari sini
+model BrandProfile {
+  id        String   @id @default(uuid())
+  userId    String
+  productId String
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@index([productId])
+}
+
+model PromptFavorite {
+  userId    String
+  promptId  String
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prompt Prompt @relation(fields: [promptId], references: [id], onDelete: Cascade)
+
+  @@id([userId, promptId])
+  @@index([promptId])
 }
 
 model ChecklistItem {
@@ -430,39 +507,39 @@ model ChecklistProgress {
 
 // ───────────── Pembayaran (DOKU) ─────────────
 model Coupon {
-  id        String     @id @default(uuid())
-  code      String     @unique
-  type      CouponType
-  value     Int
-  maxUses   Int?
-  productId String?
-  validFrom DateTime?
+  id         String     @id @default(uuid())
+  code       String     @unique
+  type       CouponType
+  value      Int
+  maxUses    Int?
+  productId  String?
+  validFrom  DateTime?
   validUntil DateTime?
-  isActive  Boolean    @default(true)
+  isActive   Boolean    @default(true)
 
   product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
   orders  Order[]
 }
 
 model Order {
-  id         String      @id @default(uuid())
-  orderNo    String      @unique
-  userId     String?
-  buyerEmail String
-  buyerName  String
-  buyerPhone String?
-  subtotal   Int
-  discount   Int         @default(0)
-  total      Int
-  currency   String      @default("IDR")
-  status     OrderStatus @default(PENDING)
-  couponId   String?
-  paidAt     DateTime?
-  expiresAt  DateTime?
+  id            String      @id @default(uuid())
+  orderNo       String      @unique
+  userId        String?
+  buyerEmail    String
+  buyerName     String
+  buyerPhone    String?
+  subtotal      Int
+  discount      Int         @default(0)
+  total         Int
+  currency      String      @default("IDR")
+  status        OrderStatus @default(PENDING)
+  couponId      String?
+  paidAt        DateTime?
+  expiresAt     DateTime?
   /// Hash SHA-256 token halaman bayar (diberikan ke pembeli saat checkout; membuka instruksi bayar tanpa login)
-  viewTokenHash String?  @unique
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  viewTokenHash String?     @unique
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
 
   user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   coupon      Coupon?      @relation(fields: [couponId], references: [id], onDelete: SetNull)
