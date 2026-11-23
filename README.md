@@ -133,7 +133,10 @@ untuk data publik yang sama bagi semua orang.
 4. `POST /api/orders/:orderNo/payment` `{ token, paymentMethod }` → ganti metode untuk order yang belum
    dibayar (halaman DOKU baru untuk sisa waktu order). Percobaan lama tetap sah sampai kedaluwarsa; order
    hanya dipenuhi sekali, percobaan lain ditutup.
-5. `GET /api/orders/:orderNo/status` untuk polling setelah kembali dari DOKU.
+5. Pembeli yang login (mis. "Lanjut bayar" di riwayat pembelian): `GET` / `POST /api/auth/me/orders/:orderNo/payment`
+   (`{ paymentMethod }`), bentuk respons sama, tanpa token. Order tamu dengan email akun hanya terlihat bila
+   email akun sudah terverifikasi.
+6. `GET /api/orders/:orderNo/status` untuk polling setelah kembali dari DOKU.
 
 ## Media video
 
@@ -141,7 +144,8 @@ untuk data publik yang sama bagi semua orang.
 - `YOUTUBE`: id video atau link YouTube apa pun (watch, youtu.be, shorts, live, embed) — disimpan
   sebagai id 11 karakter. Isi `durationSec` sendiri (durasi tidak bisa dibaca tanpa API key).
 - `BUNNY`: `libraryId/videoId` (embed: `https://iframe.mediadelivery.net/embed/{libraryId}/{videoId}`).
-- `R2`: lewat `POST /api/admin/media/upload` (URL upload langsung ke bucket).
+- `R2`: lewat `POST /api/admin/media/upload-url` `{ kind, filename, mimeType, sizeBytes }` → URL upload langsung ke
+  bucket (PUT file apa adanya; ukurannya harus persis `sizeBytes`).
 
 ## Aturan password
 
