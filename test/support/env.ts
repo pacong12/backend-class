@@ -18,3 +18,5 @@ const forced: Record<string, string> = {
 Object.assign(process.env, forced);
 // DATABASE_URL & JWT_ACCESS_SECRET: dari lingkungan (CI) atau .env lokal (dotenv tidak menimpa nilai di atas)
 await import('dotenv/config');
+// Kunci enkripsi data: dari .env lokal; di CI dibuat acak per run
+process.env.DATA_ENCRYPTION_KEY ||= (await import('node:crypto')).randomBytes(32).toString('base64');

@@ -1,6 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { corsOrigins, parseTrustProxy, validateEnv } from './env.validation.js';
 
-const base = { DATABASE_URL: 'postgresql://u@localhost:5432/db', JWT_ACCESS_SECRET: 'x'.repeat(32) };
+const base = { DATABASE_URL: 'postgresql://u@localhost:5432/db', JWT_ACCESS_SECRET: 'x'.repeat(32), DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64') };
 const prod = {
   ...base, NODE_ENV: 'production', FRONTEND_URL: 'https://kelas.id', APP_URL: 'https://api.kelas.id',
   DOKU_BASE_URL: 'https://api.doku.com', DOKU_CLIENT_ID: 'BRN-1', DOKU_SECRET_KEY: 'SK-1',
@@ -21,6 +22,9 @@ describe('validateEnv', () => {
     ['DATABASE_URL kosong', { ...base, DATABASE_URL: '' }, 'DATABASE_URL'],
     ['DATABASE_URL bukan postgres', { ...base, DATABASE_URL: 'mysql://x' }, 'DATABASE_URL'],
     ['JWT secret terlalu pendek', { ...base, JWT_ACCESS_SECRET: 'rahasia' }, 'JWT_ACCESS_SECRET'],
+    ['tanpa kunci enkripsi data', { ...base, DATA_ENCRYPTION_KEY: '' }, 'DATA_ENCRYPTION_KEY wajib'],
+    ['kunci enkripsi bukan 32 byte', { ...base, DATA_ENCRYPTION_KEY: 'pendek' }, '32 byte'],
+    ['kunci lama rusak', { ...base, DATA_ENCRYPTION_KEYS_OLD: 'pendek' }, 'DATA_ENCRYPTION_KEYS_OLD'],
     ['REFRESH_TTL_DAYS bukan angka', { ...base, REFRESH_TTL_DAYS: '30d' }, 'REFRESH_TTL_DAYS'],
     ['PORT tidak valid', { ...base, PORT: 'abc' }, 'PORT'],
     ['DOKU_BASE_URL bukan URL', { ...base, DOKU_BASE_URL: 'api.doku.com' }, 'DOKU_BASE_URL'],
