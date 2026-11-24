@@ -14,6 +14,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { encryptField, encryptJson } from '../src/common/field-crypto.js';
 import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import { sealedPayload } from '../src/payments/webhook-payload.js';
+import { r2Configured, sampleJpeg, samplePdf, sampleVideo, sampleZip, uploadToR2 } from './seed-r2.js';
 
 if (process.env.NODE_ENV === 'production') throw new Error('seed:dummy tidak boleh dijalankan di produksi.');
 
@@ -54,10 +55,18 @@ const eko = await user('eko', { name: 'Eko Saputra', createdAt: ago(12) });
 const media = (data: Prisma.MediaAssetCreateInput) => prisma.mediaAsset.create({ data });
 const ytIntro = await media({ kind: 'VIDEO', provider: 'YOUTUBE', ref: '-xP4O_edpDA', filename: 'dummy', durationSec: 390 });
 const bunny = await media({ kind: 'VIDEO', provider: 'BUNNY', ref: 'dummy/123456/0f8e7d6c-1111-2222-3333-444455556666', durationSec: 612 });
-const r2Video = await media({ kind: 'VIDEO', provider: 'R2', ref: 'dummy/video/2026/11/grading.mp4', filename: 'grading.mp4', mimeType: 'video/mp4', sizeBytes: 48_000_000n, durationSec: 845 });
-const r2File = await media({ kind: 'FILE', provider: 'R2', ref: 'dummy/file/2026/11/preset-warna.zip', filename: 'Preset Warna.zip', mimeType: 'application/zip', sizeBytes: 2_400_000n });
-const r2Pdf = await media({ kind: 'FILE', provider: 'R2', ref: 'dummy/file/2026/11/cheatsheet.pdf', filename: 'Cheatsheet Shortcut.pdf', mimeType: 'application/pdf', sizeBytes: 380_000n });
-const r2Image = await media({ kind: 'IMAGE', provider: 'R2', ref: 'dummy/image/2026/11/sinematik.jpg', filename: 'sinematik.jpg', mimeType: 'image/jpeg', sizeBytes: 210_000n });
+// File R2 sungguhan (dibuat kecil di sini & diunggah), supaya video/unduhan/gambar dummy benar-benar bisa dibuka.
+// R2 belum diatur → baris tetap dibuat, tetapi link-nya tidak akan berfungsi.
+const r2 = async (kind: 'VIDEO' | 'FILE' | 'IMAGE', ref: string, filename: string, mimeType: string, make: () => Promise<Buffer> | Buffer, durationSec?: number) => {
+  let sizeBytes: bigint | undefined;
+  if (r2Configured()) sizeBytes = BigInt(await uploadToR2(ref, mimeType, await make()));
+  else console.warn(`R2 belum diatur: ${ref} hanya dicatat, file tidak diunggah.`);
+  return media({ kind, provider: 'R2', ref, filename, mimeType, sizeBytes, durationSec });
+};
+const r2Video = await r2('VIDEO', 'dummy/video/grading.mp4', 'grading.mp4', 'video/mp4', () => sampleVideo(6), 6);
+const r2File = await r2('FILE', 'dummy/file/preset-warna.zip', 'Preset Warna.zip', 'application/zip', () => sampleZip('preset-warna.txt', 'Contoh isi preset warna (data dummy).'));
+const r2Pdf = await r2('FILE', 'dummy/file/cheatsheet.pdf', 'Cheatsheet Shortcut.pdf', 'application/pdf', () => samplePdf('Cheatsheet shortcut (data dummy)'));
+const r2Image = await r2('IMAGE', 'dummy/image/sinematik.jpg', 'sinematik.jpg', 'image/jpeg', () => sampleJpeg());
 
 // ── Produk 1: kelas lengkap dua paket ──
 const maxPos = (await prisma.product.aggregate({ _max: { position: true } }))._max.position ?? 0;

@@ -9,6 +9,7 @@ import * as argon2 from 'argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { seedLibrary } from './seed-library.js';
+import { r2Configured, sampleZip, uploadToR2 } from './seed-r2.js';
 
 if (process.env.NODE_ENV === 'production') throw new Error('seed:demo tidak boleh dijalankan di produksi.');
 
@@ -36,8 +37,11 @@ await prisma.mediaAsset.deleteMany({ where: { provider: 'YOUTUBE', filename: { s
 const video = (name: string, durationSec: number) =>
   prisma.mediaAsset.create({ data: { kind: 'VIDEO', provider: 'YOUTUBE', ref: process.env.DUMMY_YOUTUBE_ID || '-xP4O_edpDA', filename: `demo-video-${name}`, durationSec } });
 const [vIntro, vDasar1, vDasar2, vPro1] = await Promise.all([video('intro', 180), video('dasar-1', 540), video('dasar-2', 720), video('pro-1', 900)]);
+// File contoh sungguhan di R2 (bila R2 diatur), supaya unduhan demo benar-benar bisa dibuka
+const presetZip = await sampleZip('preset-warna.txt', 'Contoh isi preset warna (data demo).');
+const presetSize = r2Configured() ? await uploadToR2('demo/file/preset-warna.zip', 'application/zip', presetZip) : presetZip.length;
 const presetFile = await prisma.mediaAsset.create({
-  data: { kind: 'FILE', provider: 'R2', ref: 'demo/file/preset-warna.zip', filename: 'Preset Warna Demo.zip', mimeType: 'application/zip', sizeBytes: 2_400_000 },
+  data: { kind: 'FILE', provider: 'R2', ref: 'demo/file/preset-warna.zip', filename: 'Preset Warna Demo.zip', mimeType: 'application/zip', sizeBytes: presetSize },
 });
 
 // ── Produk & paket ──
