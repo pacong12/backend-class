@@ -132,6 +132,10 @@ menyertakan ID ini saat melapor masalah; cari ID yang sama di log server untuk m
 `private, no-store`. Endpoint baru otomatis `no-store`; izinkan caching hanya dengan `@CacheControl(...)`
 untuk data publik yang sama bagi semua orang.
 
+
+Pesan validasi (`errors` pada 400) berbahasa Indonesia dengan nama field yang mudah dibaca, mis. "Email harus alamat
+email yang valid.", "Nama minimal 1 karakter.", "Field \"x\" tidak dikenal." — bisa langsung ditampilkan ke pengguna.
+
 ## Thumbnail lesson
 
 `thumbnail: { kind: 'IMAGE' | 'VIDEO', url, mimeType } | null` dan `thumbnailUrl` (URL gambar saja; null bila

@@ -8,6 +8,7 @@ import { noStoreByDefault } from './common/cache-control.js';
 import { ProblemDetailsFilter } from './common/problem-details.filter.js';
 import { requestIdMiddleware } from './common/request-context.js';
 import { requireJson } from './common/require-json.middleware.js';
+import { validationExceptionFactory } from './common/validation-messages.js';
 import { corsOrigins, parseTrustProxy } from './config/env.validation.js';
 
 /**
@@ -32,6 +33,7 @@ export function configureApp(app: NestExpressApplication) {
   });
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new ProblemDetailsFilter(app.get(HttpAdapterHost)));
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+  // Pesan validasi berbahasa Indonesia (tampil ke pengguna lewat `errors`)
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, exceptionFactory: validationExceptionFactory }));
   return app;
 }
