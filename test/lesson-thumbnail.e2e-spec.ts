@@ -3,6 +3,8 @@ import { cleanup, createCourse, createTestApp, createUser, email, login, slug, t
 let t: TestApp;
 let course: Awaited<ReturnType<typeof createCourse>>;
 let admin: Record<string, string>;
+/** Media yang dibuat tes ini; dihapus di afterAll walau tes gagal */
+const created: string[] = [];
 beforeAll(async () => {
   t = await createTestApp();
   course = await createCourse(t, 'thumbnail');
@@ -11,13 +13,16 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await t.prisma.lesson.updateMany({ where: { module: { productId: course.product.id } }, data: { thumbnailAssetId: null, videoAssetId: null } });
-  await t.prisma.mediaAsset.deleteMany({ where: { ref: { contains: `thumb-${slug('x')}` } } });
+  await t.prisma.mediaAsset.deleteMany({ where: { id: { in: created } } });
   await cleanup(t);
   await t.close();
 });
 
-const media = (kind: 'IMAGE' | 'VIDEO' | 'FILE', provider: string, name: string, extra: Record<string, unknown> = {}) =>
-  t.prisma.mediaAsset.create({ data: { kind, provider: provider as never, ref: provider === 'YOUTUBE' ? 'dQw4w9WgXcQ' : `image/thumb-${slug('x')}-${name}`, ...extra } });
+const media = async (kind: 'IMAGE' | 'VIDEO' | 'FILE', provider: string, name: string, extra: Record<string, unknown> = {}) => {
+  const m = await t.prisma.mediaAsset.create({ data: { kind, provider: provider as never, ref: provider === 'YOUTUBE' ? 'dQw4w9WgXcQ' : `image/thumb-${slug('x')}-${name}`, ...extra } });
+  created.push(m.id);
+  return m;
+};
 const patch = (id: string, body: object) => t.http().patch(`/api/admin/lessons/${id}`).set(admin).send(body);
 
 describe('Thumbnail lesson dari admin', () => {
