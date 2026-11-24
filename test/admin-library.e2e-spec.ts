@@ -3,6 +3,8 @@ import { cleanup, createCourse, createTestApp, createUser, email, login, type Te
 let t: TestApp;
 let course: Awaited<ReturnType<typeof createCourse>>;
 let admin: Record<string, string>;
+/** Media yang dibuat tes ini; dihapus di afterAll walau tes gagal */
+const created: string[] = [];
 beforeAll(async () => {
   t = await createTestApp();
   course = await createCourse(t, 'admin-perpus');
@@ -10,6 +12,8 @@ beforeAll(async () => {
   admin = { Authorization: `Bearer ${(await login(t, email('admin-lib'))).token}` };
 });
 afterAll(async () => {
+  await t.prisma.download.deleteMany({ where: { assetId: { in: created } } });
+  await t.prisma.mediaAsset.deleteMany({ where: { id: { in: created } } });
   await cleanup(t);
   await t.close();
 });
@@ -60,6 +64,7 @@ describe('Admin: daftar & urutan perpustakaan kelas', () => {
   it('unduhan & checklist: daftar lengkap dan urutan', async () => {
     const pid = course.product.id;
     const asset = await t.prisma.mediaAsset.create({ data: { kind: 'FILE', provider: 'CLOUDFLARE', ref: `https://cdn.test/${pid}.zip`, filename: 'a.zip', sizeBytes: 10n } });
+    created.push(asset.id);
     const g = await post(`/products/${pid}/download-groups`, { name: 'Aset' });
     const d1 = await post(`/download-groups/${g.id}/downloads`, { title: 'Satu', assetId: asset.id });
     const d2 = await post(`/download-groups/${g.id}/downloads`, { title: 'Dua', assetId: asset.id, minTier: 2 });
@@ -72,8 +77,6 @@ describe('Admin: daftar & urutan perpustakaan kelas', () => {
     await t.http().put(`/api/admin/products/${pid}/checklist/order`).set(admin).send({ ids: [k2.id, k1.id] }).expect(200);
     const items = (await t.http().get(`/api/admin/products/${pid}/checklist`).set(admin).expect(200)).body;
     expect(items.map((i: { label: string }) => i.label)).toEqual(['B', 'A']);
-    await t.prisma.download.deleteMany({ where: { assetId: asset.id } });
-    await t.prisma.mediaAsset.delete({ where: { id: asset.id } });
   });
 
   it('hanya SUPERADMIN', async () => {
