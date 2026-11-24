@@ -15,9 +15,9 @@ export class MailService {
 
   constructor(private readonly config: ConfigService) {}
 
-  /** Nama pengirim di email, mis. "Kelas Online". */
+  /** Nama brand di email & invoice (APP_NAME), bawaan "framix". */
   get brand() {
-    return this.config.get<string>('APP_NAME')?.trim() || 'Kelas Online';
+    return this.config.get<string>('APP_NAME')?.trim() || 'framix';
   }
 
   async send(to: string, msg: MailMessage): Promise<boolean> {

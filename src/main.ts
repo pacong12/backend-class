@@ -15,9 +15,9 @@ async function bootstrap() {
   // Dokumentasi API di /api/docs (JSON: /api/docs-json). Mati di produksi kecuali SWAGGER_ENABLED=true.
   if (process.env.NODE_ENV !== 'production' || process.env.SWAGGER_ENABLED === 'true') {
     const doc = new DocumentBuilder()
-      .setTitle('Kelas API')
+      .setTitle('framix API')
       .setDescription(
-        'Backend kelas online. Login lewat POST /api/auth/login, lalu klik **Authorize** dan tempel `accessToken`. ' +
+        'Backend framix (kelas online). Login lewat POST /api/auth/login, lalu klik **Authorize** dan tempel `accessToken`. ' +
           'Endpoint /api/admin/* hanya untuk SUPERADMIN.',
       )
       .setVersion('1.0')

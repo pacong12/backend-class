@@ -56,7 +56,7 @@ export class DokuClient {
 
   /** Nama item tanpa simbol (syarat Kartu Kredit Indonesia), maks 255. */
   static itemName(name: string) {
-    return name.normalize('NFKD').replace(/[^A-Za-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 255) || 'Kelas online';
+    return name.normalize('NFKD').replace(/[^A-Za-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 255) || 'Kelas framix';
   }
 
   /** Id pelanggan dari email: stabil antar pembelian, tidak memuat email itu sendiri. */

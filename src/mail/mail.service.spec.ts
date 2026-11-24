@@ -50,7 +50,7 @@ describe('MailService (Resend)', () => {
 
   it('nama brand dari APP_NAME, dengan nilai bawaan', () => {
     expect(service({ APP_NAME: 'Brand Anda' }).brand).toBe('Brand Anda');
-    expect(service().brand).toBe('Kelas Online');
+    expect(service().brand).toBe('framix');
   });
 });
 
