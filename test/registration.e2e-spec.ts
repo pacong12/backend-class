@@ -27,6 +27,13 @@ describe('Daftar akun & verifikasi email', () => {
     await t.http().post('/api/auth/verify-email').send({ token: verify }).expect(400); // sekali pakai
   });
 
+  it('pesan validasi berbahasa Indonesia (problem+json `errors`)', async () => {
+    const res = await t.http().post('/api/auth/register').send({ name: '', email: 'a@b', password: randomPassword() }).expect(400);
+    expect(res.body).toMatchObject({ status: 400, detail: 'Data yang dikirim tidak valid.' });
+    expect(res.body.errors).toEqual(expect.arrayContaining(['Email harus alamat email yang valid.', 'Nama minimal 1 karakter.']));
+    expect(JSON.stringify(res.body.errors)).not.toMatch(/\b(must|should)\b/);
+  });
+
   it('password lemah ditolak 400 dengan daftar syarat yang belum terpenuhi', async () => {
     const weak = randomPassword().toLowerCase().replace(/[^a-z0-9]/g, 'z');
     const res = await t.http().post('/api/auth/register').send({ name: 'Uji', email: email('lemah'), password: weak }).expect(400);
