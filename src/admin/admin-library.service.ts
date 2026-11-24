@@ -1,8 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { AdminWriter, nextPosition } from './admin-writer.service.js';
+import { AdminWriter, assertSameSet, nextPosition, twoPhaseReorder } from './admin-writer.service.js';
 import type * as D from './admin.dto.js';
 
 /** Perpustakaan kelas: prompt, unduhan, lembar gaya, dan checklist. Item baru selalu di urutan terakhir. */
@@ -14,6 +14,126 @@ export class AdminLibraryService {
   ) {}
 
   // ───────── Prompt ─────────
+  // ───────── Daftar untuk admin (termasuk draf & semua tier, urut posisi) ─────────
+  promptCategories(productId: string) {
+    return this.prisma.promptCategory.findMany({
+      where: { productId },
+      orderBy: { position: 'asc' },
+      select: {
+        id: true, name: true, position: true,
+        prompts: { orderBy: { position: 'asc' }, select: { id: true, title: true, description: true, content: true, tags: true, lessonId: true, minTier: true, isPublished: true, position: true } },
+      },
+    });
+  }
+
+  /** Lembar gaya + entri tanpa isi file resep (bisa 200 KB); ukuran file dihitung di database. */
+  async styleSheets(productId: string) {
+    const sheets = await this.prisma.styleSheet.findMany({
+      where: { productId },
+      orderBy: { position: 'asc' },
+      select: {
+        id: true, title: true, description: true, isPublished: true, position: true,
+        entries: {
+          orderBy: { position: 'asc' },
+          select: {
+            id: true, name: true, tagline: true, description: true, suitedFor: true, group: true, tags: true, promptText: true, revisionPrompt: true,
+            settings: true, minTier: true, position: true, videoAssetId: true, previewAssetId: true,
+            videoAsset: { select: { id: true, kind: true, provider: true, ref: true, filename: true, durationSec: true } },
+            previewAsset: { select: { id: true, kind: true, provider: true, ref: true, filename: true } },
+          },
+        },
+      },
+    });
+    const ids = sheets.flatMap((sh) => sh.entries.map((e) => e.id));
+    const sizes = ids.length
+      ? await this.prisma.$queryRaw<{ id: string; size: number | null }[]>`
+          SELECT id, octet_length("fileContent")::int AS size FROM "StyleEntry" WHERE id = ANY(${ids})`
+      : [];
+    const size = new Map(sizes.map((r) => [r.id, r.size]));
+    return sheets.map((sh) => ({
+      ...sh,
+      entries: sh.entries.map((e) => ({ ...e, hasFile: size.get(e.id) != null, fileSize: size.get(e.id) ?? null })),
+    }));
+  }
+
+  /** Isi file resep gaya (.md) untuk editor admin */
+  async styleEntryFile(id: string) {
+    const e = await this.prisma.styleEntry.findUnique({ where: { id }, select: { name: true, fileContent: true } });
+    if (!e) throw new NotFoundException('Data tidak ditemukan.');
+    if (e.fileContent == null) throw new NotFoundException('Gaya ini belum punya file.');
+    return e.fileContent;
+  }
+
+  downloadGroups(productId: string) {
+    return this.prisma.downloadGroup.findMany({
+      where: { productId },
+      orderBy: { position: 'asc' },
+      select: {
+        id: true, name: true, position: true,
+        downloads: {
+          orderBy: { position: 'asc' },
+          select: { id: true, title: true, description: true, assetId: true, minTier: true, isPublished: true, position: true, asset: { select: { id: true, filename: true, mimeType: true, sizeBytes: true } } },
+        },
+      },
+    });
+  }
+
+  checklist(productId: string) {
+    return this.prisma.checklistItem.findMany({ where: { productId }, orderBy: { position: 'asc' }, select: { id: true, label: true, lessonId: true, position: true } });
+  }
+
+  // ───────── Urutan (kirim semua id sesuai urutan baru) ─────────
+  private async reorder(
+    actor: AuthUser, action: string, targetType: string, parentId: string, ids: string[],
+    list: () => Promise<{ id: string }[]>, update: (id: string, position: number) => Prisma.PrismaPromise<unknown>,
+  ) {
+    assertSameSet((await list()).map((r) => r.id), ids);
+    await this.writer.run(actor, action, targetType, parentId, () => this.prisma.$transaction(twoPhaseReorder(ids, update)));
+    return { ok: true };
+  }
+
+  reorderPromptCategories(actor: AuthUser, productId: string, ids: string[]) {
+    return this.reorder(actor, 'promptCategory.reorder', 'Product', productId, ids,
+      () => this.prisma.promptCategory.findMany({ where: { productId }, select: { id: true } }),
+      (id, position) => this.prisma.promptCategory.update({ where: { id }, data: { position } }));
+  }
+
+  reorderPrompts(actor: AuthUser, categoryId: string, ids: string[]) {
+    return this.reorder(actor, 'prompt.reorder', 'PromptCategory', categoryId, ids,
+      () => this.prisma.prompt.findMany({ where: { categoryId }, select: { id: true } }),
+      (id, position) => this.prisma.prompt.update({ where: { id }, data: { position } }));
+  }
+
+  reorderStyleSheets(actor: AuthUser, productId: string, ids: string[]) {
+    return this.reorder(actor, 'styleSheet.reorder', 'Product', productId, ids,
+      () => this.prisma.styleSheet.findMany({ where: { productId }, select: { id: true } }),
+      (id, position) => this.prisma.styleSheet.update({ where: { id }, data: { position } }));
+  }
+
+  reorderStyleEntries(actor: AuthUser, sheetId: string, ids: string[]) {
+    return this.reorder(actor, 'styleEntry.reorder', 'StyleSheet', sheetId, ids,
+      () => this.prisma.styleEntry.findMany({ where: { sheetId }, select: { id: true } }),
+      (id, position) => this.prisma.styleEntry.update({ where: { id }, data: { position } }));
+  }
+
+  reorderDownloadGroups(actor: AuthUser, productId: string, ids: string[]) {
+    return this.reorder(actor, 'downloadGroup.reorder', 'Product', productId, ids,
+      () => this.prisma.downloadGroup.findMany({ where: { productId }, select: { id: true } }),
+      (id, position) => this.prisma.downloadGroup.update({ where: { id }, data: { position } }));
+  }
+
+  reorderDownloads(actor: AuthUser, groupId: string, ids: string[]) {
+    return this.reorder(actor, 'download.reorder', 'DownloadGroup', groupId, ids,
+      () => this.prisma.download.findMany({ where: { groupId }, select: { id: true } }),
+      (id, position) => this.prisma.download.update({ where: { id }, data: { position } }));
+  }
+
+  reorderChecklist(actor: AuthUser, productId: string, ids: string[]) {
+    return this.reorder(actor, 'checklist.reorder', 'Product', productId, ids,
+      () => this.prisma.checklistItem.findMany({ where: { productId }, select: { id: true } }),
+      (id, position) => this.prisma.checklistItem.update({ where: { id }, data: { position } }));
+  }
+
   async createPromptCategory(actor: AuthUser, productId: string, dto: D.CreateNamedGroupDto) {
     const position = await nextPosition(this.prisma.promptCategory.aggregate({ where: { productId }, _max: { position: true } }));
     return this.writer.save(actor, 'promptCategory.create', 'PromptCategory', () => this.prisma.promptCategory.create({ data: { ...dto, productId, position } }));

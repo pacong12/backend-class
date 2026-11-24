@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
 import { AdminLibraryService } from './admin-library.service.js';
@@ -11,6 +11,74 @@ import * as D from './admin.dto.js';
 @Controller('admin')
 export class AdminLibraryController {
   constructor(private readonly library: AdminLibraryService) {}
+
+  // ───────── Daftar untuk admin (termasuk draf & semua tier, urut posisi) ─────────
+  /** Kategori prompt + prompt (termasuk draf & semua tier) */
+  @Get('products/:id/prompt-categories')
+  promptCategoriesList(@Param('id', ParseUUIDPipe) productId: string) {
+    return this.library.promptCategories(productId);
+  }
+
+  /** Lembar gaya + entri (tanpa isi file; hasFile & fileSize) */
+  @Get('products/:id/style-sheets')
+  styleSheetsList(@Param('id', ParseUUIDPipe) productId: string) {
+    return this.library.styleSheets(productId);
+  }
+
+  /** Grup unduhan + unduhan (termasuk draf & semua tier) */
+  @Get('products/:id/download-groups')
+  downloadGroupsList(@Param('id', ParseUUIDPipe) productId: string) {
+    return this.library.downloadGroups(productId);
+  }
+
+  /** Item checklist kelas */
+  @Get('products/:id/checklist')
+  checklistList(@Param('id', ParseUUIDPipe) productId: string) {
+    return this.library.checklist(productId);
+  }
+
+  /** Isi file resep gaya (.md) untuk dimuat di editor */
+  @Get('style-entries/:id/file')
+  @Header('Content-Type', 'text/markdown; charset=utf-8')
+  styleEntryFile(@Param('id', ParseUUIDPipe) id: string) {
+    return this.library.styleEntryFile(id);
+  }
+
+  // ───────── Urutan: kirim semua id sesuai urutan baru ─────────
+  @Put('products/:id/prompt-categories/order')
+  reorderPromptCategories(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) productId: string, @Body() dto: D.ReorderDto) {
+    return this.library.reorderPromptCategories(u, productId, dto.ids);
+  }
+
+  @Put('prompt-categories/:id/prompts/order')
+  reorderPrompts(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) categoryId: string, @Body() dto: D.ReorderDto) {
+    return this.library.reorderPrompts(u, categoryId, dto.ids);
+  }
+
+  @Put('products/:id/style-sheets/order')
+  reorderStyleSheets(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) productId: string, @Body() dto: D.ReorderDto) {
+    return this.library.reorderStyleSheets(u, productId, dto.ids);
+  }
+
+  @Put('style-sheets/:id/entries/order')
+  reorderStyleEntries(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) sheetId: string, @Body() dto: D.ReorderDto) {
+    return this.library.reorderStyleEntries(u, sheetId, dto.ids);
+  }
+
+  @Put('products/:id/download-groups/order')
+  reorderDownloadGroups(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) productId: string, @Body() dto: D.ReorderDto) {
+    return this.library.reorderDownloadGroups(u, productId, dto.ids);
+  }
+
+  @Put('download-groups/:id/downloads/order')
+  reorderDownloads(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) groupId: string, @Body() dto: D.ReorderDto) {
+    return this.library.reorderDownloads(u, groupId, dto.ids);
+  }
+
+  @Put('products/:id/checklist/order')
+  reorderChecklist(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) productId: string, @Body() dto: D.ReorderDto) {
+    return this.library.reorderChecklist(u, productId, dto.ids);
+  }
 
   // ───────── Kategori prompt ─────────
   @Post('products/:id/prompt-categories')

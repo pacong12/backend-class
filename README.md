@@ -160,6 +160,10 @@ Semua fitur milik satu kelas; kelas tanpa isi tidak punya fitur itu. `GET /api/c
 | `POST` / `PUT` / `DELETE /api/prompts/:id/favorite` | Toggle / tandai / hapus favorit; `favorite` ada di daftar prompt |
 | `POST /api/courses/:slug/progress/reset` | Hapus progres lesson & checklist kelas ini (profil brand & favorit tetap) |
 
+Admin (daftar termasuk draf & semua tier, urut posisi): `GET /api/admin/products/:id/{prompt-categories, style-sheets,
+download-groups, checklist, glossary}`; isi resep gaya untuk editor: `GET /api/admin/style-entries/:id/file`; urutan
+(kirim semua id): `PUT /api/admin/products/:id/{prompt-categories, style-sheets, download-groups, checklist}/order`,
+`PUT /api/admin/prompt-categories/:id/prompts/order`, `…/style-sheets/:id/entries/order`, `…/download-groups/:id/downloads/order`.
 Admin: `GET/POST /api/admin/products/:id/glossary`, `PATCH/DELETE /api/admin/glossary/:id`; field resep gaya baru di
 `POST /api/admin/style-sheets/:id/entries` (`tagline, description, suitedFor, group, videoAssetId, revisionPrompt,
 fileContent, minTier`); `brandProfileEnabled` di produk. Profil brand ikut ekspor data & dihapus saat hapus akun.
