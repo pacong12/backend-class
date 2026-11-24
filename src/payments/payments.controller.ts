@@ -8,6 +8,7 @@ import { OrdersService } from './orders.service.js';
 import { CacheControl, PUBLIC_SHORT } from '../common/cache-control.js';
 import { PaymentPageService } from './payment-page.service.js';
 import { ChangePaymentMethodDto, CheckoutDto, PaymentMethodDto, QuoteDto, RefundDto, ViewTokenQuery } from './payments.dto.js';
+import { InvoiceService } from './invoice.service.js';
 
 export const DOKU_NOTIFY_PATH = '/api/payments/doku/notify';
 
@@ -20,6 +21,7 @@ export class PaymentsController {
   constructor(
     private readonly orders: OrdersService,
     private readonly paymentPage: PaymentPageService,
+    private readonly invoices: InvoiceService,
     private readonly doku: DokuClient,
   ) {}
 
@@ -63,6 +65,19 @@ export class PaymentsController {
   @Post('orders/:orderNo/payment')
   changePaymentMethod(@Param('orderNo') orderNo: string, @Body() dto: ChangePaymentMethodDto) {
     return this.paymentPage.changeMethod(orderNo, dto.token, dto.paymentMethod);
+  }
+
+  /** Invoice pesanan lunas (PAID/REFUNDED) milik pembeli; frontend merender halaman siap cetak */
+  @Get('auth/me/orders/:orderNo/invoice')
+  myInvoice(@CurrentUser() u: AuthUser, @Param('orderNo') orderNo: string) {
+    return this.invoices.forBuyer(u, orderNo);
+  }
+
+  /** Admin: invoice order mana pun (termasuk pembeli yang sudah dianonimkan) */
+  @Roles('SUPERADMIN')
+  @Get('admin/orders/:id/invoice')
+  adminInvoice(@Param('id', ParseUUIDPipe) id: string) {
+    return this.invoices.forAdmin(id);
   }
 
   /** Halaman bayar untuk pembeli yang login ("Lanjut bayar" di riwayat pembelian): tanpa token */

@@ -150,6 +150,14 @@ member (`GET /api/courses/:slug`). Urutannya:
    video dummy/publik).
 3. Selain itu `null`.
 
+## Invoice
+
+`GET /api/auth/me/orders/:orderNo/invoice` (pembeli; aturan kepemilikan sama dengan riwayat pembelian) dan
+`GET /api/admin/orders/:id/invoice` (SUPERADMIN). Hanya pesanan PAID/REFUNDED (selain itu 409). Frontend merender
+halaman siap cetak; tidak ada PDF di server. Nomor invoice = nomor order. Penjual dari `INVOICE_SELLER_NAME`,
+`_ADDRESS`, `_EMAIL`, `_PHONE`, `_TAX_ID` (nama bawaan: `APP_NAME`). Alasan refund hanya untuk admin; pembeli yang
+sudah menghapus akun tampil "Akun dihapus".
+
 ## Perpustakaan per kelas (member)
 
 Semua fitur milik satu kelas; kelas tanpa isi tidak punya fitur itu. `GET /api/courses/:slug` memuat

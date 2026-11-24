@@ -4,9 +4,10 @@ import { OrdersService } from './orders.service.js';
 import { PaymentsController } from './payments.controller.js';
 import { PaymentsJobs } from './payments.jobs.js';
 import { PaymentPageService } from './payment-page.service.js';
+import { InvoiceService } from './invoice.service.js';
 
 @Module({
   controllers: [PaymentsController],
-  providers: [DokuClient, OrdersService, PaymentPageService, PaymentsJobs],
+  providers: [DokuClient, OrdersService, PaymentPageService, InvoiceService, PaymentsJobs],
 })
 export class PaymentsModule {}

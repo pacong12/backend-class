@@ -7,7 +7,7 @@ describe('PaymentsController.notify', () => {
   function setup(valid: boolean) {
     const orders = { handleNotification: vi.fn().mockResolvedValue({ fulfilled: true }) };
     const doku = { verifyNotification: vi.fn().mockReturnValue(valid) };
-    return { ctrl: new PaymentsController(orders as any, {} as any, doku as any), orders };
+    return { ctrl: new PaymentsController(orders as any, {} as any, {} as any, doku as any), orders };
   }
 
   it('signature valid → 200 dengan hasil proses', async () => {
