@@ -32,6 +32,7 @@ Wajib di produksi (server menolak start bila kurang, dengan pesan yang menyebut 
 | `DOKU_BASE_URL` | `https://api.doku.com` |
 | `DOKU_CLIENT_ID`, `DOKU_SECRET_KEY` | Kredensial **produksi** |
 | `RESEND_API_KEY`, `MAIL_FROM` | Mis. `framix <kelas@domain-anda.com>` (domain harus milik Anda & terverifikasi di Resend) |
+| `MAIL_LOGO_URL` (opsional) | Logo PNG email. Kosong = `https://<FRONTEND_URL>/brand/framix-logo.png` (disajikan frontend). Harus https publik & awet — bukan signed URL R2 |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Dari Cloudflare R2 |
 | `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD` | Akun admin pertama (dipakai sekali oleh seed; password mengikuti aturan password) |
 
