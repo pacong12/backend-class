@@ -1,5 +1,5 @@
 import { MailService } from './mail.service.js';
-import { accessGranted, accountCreated, passwordReset, paymentMethodLabel, rupiah, tanggalWaktu, type Receipt } from './templates.js';
+import { accessGranted, accountCreated, passwordReset, paymentMethodLabel, rupiah, tanggalWaktu, type Receipt, verifyEmail } from './templates.js';
 
 const msg = { subject: 'Halo', text: 'isi', html: '<p>isi</p>' };
 
@@ -48,9 +48,27 @@ describe('MailService (Resend)', () => {
     await expect(service().send('b@a.com', msg)).resolves.toBe(false);
   });
 
+  it('logo PNG: MAIL_LOGO_URL, atau <FRONTEND_URL>/brand/framix-logo.png bila https; selain itu tidak ada', () => {
+    expect(service({ MAIL_LOGO_URL: 'https://cdn.framix.test/logo.png' }).logoUrl).toBe('https://cdn.framix.test/logo.png');
+    expect(service({ FRONTEND_URL: 'https://framix.test, https://admin.framix.test' }).logoUrl).toBe('https://framix.test/brand/framix-logo.png');
+    expect(service({ FRONTEND_URL: 'http://localhost:5173' }).logoUrl).toBeNull(); // klien email tidak bisa memuat localhost
+    expect(service({ MAIL_LOGO_URL: 'http://insecure.test/logo.png' }).logoUrl).toBeNull();
+  });
+
+  it('email terkirim memakai logo (alt = nama brand, ukuran tetap); tanpa logo tetap wordmark teks', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ id: 'e1' }) });
+    const msg = verifyEmail({ brand: 'framix', name: 'Budi', url: 'https://framix.test/v?t=1', hours: 24 });
+    await service({ FRONTEND_URL: 'https://framix.test' }).send('a@b.id', msg);
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body).html as string;
+    expect(sent).toContain('<img src="https://framix.test/brand/framix-logo.png" width="368" height="100" alt="framix"');
+    expect(sent).not.toContain('<!--wordmark-->');
+    await service({ FRONTEND_URL: 'http://localhost:5173' }).send('a@b.id', msg);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).html).toContain('<!--wordmark-->framix<!--/wordmark-->');
+  });
+
   it('nama brand dari APP_NAME, dengan nilai bawaan', () => {
     expect(service({ APP_NAME: 'Brand Anda' }).brand).toBe('Brand Anda');
-    expect(service().brand).toBe('Kelas Online');
+    expect(service().brand).toBe('framix');
   });
 });
 

@@ -36,6 +36,7 @@ export function validateEnv(env: Record<string, unknown>) {
   const prod = get('NODE_ENV') === 'production';
   if (get('DOKU_BASE_URL') && !isUrl(get('DOKU_BASE_URL'), prod)) errors.push(prod ? 'DOKU_BASE_URL harus URL https' : 'DOKU_BASE_URL harus URL yang valid');
   for (const k of ['APP_URL', 'CHECKOUT_RETURN_URL', 'R2_ENDPOINT']) if (get(k) && !isUrl(get(k))) errors.push(`${k} harus URL yang valid`);
+  if (get('MAIL_LOGO_URL') && !isUrl(get('MAIL_LOGO_URL'), true)) errors.push('MAIL_LOGO_URL harus URL https publik (gambar di email)');
   for (const origin of get('FRONTEND_URL').split(',').map((s) => s.trim()).filter(Boolean)) {
     if (!isUrl(origin)) errors.push(`FRONTEND_URL berisi URL tidak valid: ${origin}`);
   }

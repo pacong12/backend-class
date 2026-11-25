@@ -1,6 +1,6 @@
 # Kelas API
 
-Backend jualan kelas online: katalog, checkout DOKU, akses kelas per paket, video & unduhan lewat Cloudflare R2, email akses lewat Resend, dan panel admin.
+Backend **framix**, jualan kelas online: katalog, checkout DOKU, akses kelas per paket, video & unduhan lewat Cloudflare R2, email akses lewat Resend, dan panel admin.
 
 **Stack:** NestJS 12 (ESM) · Prisma 7 · PostgreSQL 16 · Vitest
 

@@ -2,6 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { MailMessage } from './templates.js';
 import { describeError } from '../common/errors.js';
+import { frontendUrl } from '../common/urls.js';
+
+/** Ukuran tampil logo email (file 2× = 736×200). */
+const LOGO = { width: 368, height: 100 } as const;
 
 /**
  * Pengiriman email lewat Resend (https://resend.com/docs/api-reference/emails/send-email).
@@ -15,12 +19,33 @@ export class MailService {
 
   constructor(private readonly config: ConfigService) {}
 
-  /** Nama pengirim di email, mis. "Kelas Online". */
+  /** Nama brand di email & invoice (APP_NAME), bawaan "framix". */
   get brand() {
-    return this.config.get<string>('APP_NAME')?.trim() || 'Kelas Online';
+    return this.config.get<string>('APP_NAME')?.trim() || 'framix';
+  }
+
+  /**
+   * Logo PNG di kepala email: MAIL_LOGO_URL, atau <FRONTEND_URL>/brand/framix-logo.png bila frontend https.
+   * Harus URL https publik yang awet (email disimpan lama) — bukan signed URL R2 yang kedaluwarsa. Tanpa itu,
+   * kepala email memakai wordmark teks.
+   */
+  get logoUrl(): string | null {
+    const explicit = this.config.get<string>('MAIL_LOGO_URL')?.trim();
+    if (explicit) return explicit.startsWith('https://') ? explicit : null;
+    const app = frontendUrl(this.config);
+    return app.startsWith('https://') ? `${app}/brand/framix-logo.png` : null;
+  }
+
+  /** Ganti wordmark teks dengan logo (alt = nama brand, ukuran tetap; teks alt tampil bila gambar diblokir). */
+  private withLogo(html: string) {
+    const url = this.logoUrl;
+    if (!url) return html;
+    return html.replace(/<!--wordmark-->([\s\S]*?)<!--\/wordmark-->/, (_, name: string) =>
+      `<img src="${url.replace(/"/g, '%22')}" width="${LOGO.width}" height="${LOGO.height}" alt="${name}" style="display:block;border:0;outline:none;width:${LOGO.width}px;height:${LOGO.height}px;max-width:100%;font-size:22px;font-weight:800">`);
   }
 
   async send(to: string, msg: MailMessage): Promise<boolean> {
+    msg = { ...msg, html: this.withLogo(msg.html) };
     const apiKey = this.config.get<string>('RESEND_API_KEY')?.trim();
     if (!apiKey) {
       this.log.log(`[EMAIL tidak dikirim: RESEND_API_KEY kosong] to=${to} subject="${msg.subject}"\n${msg.text}`);

@@ -1,6 +1,6 @@
 # Panduan Deploy
 
-Backend kelas online: NestJS + PostgreSQL, pembayaran DOKU Checkout, email Resend, file & video Cloudflare R2.
+Backend framix (kelas online): NestJS + PostgreSQL, pembayaran DOKU Checkout, email Resend, file & video Cloudflare R2.
 
 ## 1. Yang disiapkan
 
@@ -31,7 +31,8 @@ Wajib di produksi (server menolak start bila kurang, dengan pesan yang menyebut 
 | `DATA_ENCRYPTION_KEY` | Kunci enkripsi data pribadi (32 byte). **Simpan cadangannya di password manager** — tanpa kunci ini data terenkripsi tidak bisa dibaca, termasuk dari backup |
 | `DOKU_BASE_URL` | `https://api.doku.com` |
 | `DOKU_CLIENT_ID`, `DOKU_SECRET_KEY` | Kredensial **produksi** |
-| `RESEND_API_KEY`, `MAIL_FROM` | Mis. `Brand Anda <kelas@domain-anda.com>` (domain harus milik Anda & terverifikasi di Resend) |
+| `RESEND_API_KEY`, `MAIL_FROM` | Mis. `framix <kelas@domain-anda.com>` (domain harus milik Anda & terverifikasi di Resend) |
+| `MAIL_LOGO_URL` (opsional) | Logo PNG email. Kosong = `https://<FRONTEND_URL>/brand/framix-logo.png` (disajikan frontend). Harus https publik & awet — bukan signed URL R2 |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Dari Cloudflare R2 |
 | `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD` | Akun admin pertama (dipakai sekali oleh seed; password mengikuti aturan password) |
 
@@ -78,6 +79,7 @@ Bila memakai Cloudflare di depan API: jangan buat aturan "Cache Everything" untu
 ## 5. Konfigurasi di dashboard pihak ketiga
 
 **DOKU (Back Office produksi)**
+- Nama merchant & logo di halaman bayar DOKU (mis. "framix") diatur di Back Office: Setting → Checkout Page.
 - Notification URL tiap metode bayar (Settings → Payment Settings) dan Expired Notification URL
   (Settings → Checkout Appearance → Expired Settings): `https://<APP_URL>/api/payments/doku/notify`
 - API ini juga mengirim URL tersebut per transaksi (`override_notification_url`) bila `APP_URL` https.

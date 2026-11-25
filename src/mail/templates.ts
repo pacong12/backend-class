@@ -8,15 +8,26 @@ export interface MailMessage {
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
+/**
+ * Warna mark framix: biru, merah, kuning, hitam. Kepala email: strip warna + wordmark teks; MailService menggantinya
+ * dengan logo PNG bila MAIL_LOGO_URL tersedia (SVG diblokir banyak klien email).
+ */
+const BRAND = { blue: '#1E3F8F', red: '#D72B1F', yellow: '#F2B705', ink: '#141414' } as const;
+const colorStrip = [BRAND.blue, BRAND.red, BRAND.yellow, BRAND.ink]
+  .map((c) => `<td style="height:4px;background:${c}"></td>`)
+  .join('');
+
 function layout(brand: string, bodyHtml: string) {
   return `<!doctype html><html lang="id"><body style="margin:0;padding:24px;background:#f6f6f9;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#2b2a33">
-<table role="presentation" width="100%" style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;padding:28px">
-<tr><td style="font-size:15px;line-height:1.6">${bodyHtml}
+<table role="presentation" width="100%" style="max-width:520px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden" cellpadding="0" cellspacing="0">
+<tr>${colorStrip}</tr>
+<tr><td colspan="4" style="padding:24px 28px 0;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:${BRAND.blue}"><!--wordmark-->${esc(brand)}<!--/wordmark--></td></tr>
+<tr><td colspan="4" style="padding:12px 28px 28px;font-size:15px;line-height:1.6">${bodyHtml}
 <p style="margin-top:28px;font-size:12px;color:#6e6c78">${esc(brand)}</p></td></tr></table></body></html>`;
 }
 
 const button = (url: string, label: string) =>
-  `<p style="margin:24px 0"><a href="${esc(url)}" style="background:#2e2d36;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;display:inline-block;font-weight:600">${esc(label)}</a></p>
+  `<p style="margin:24px 0"><a href="${esc(url)}" style="background:${BRAND.blue};color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;display:inline-block;font-weight:600">${esc(label)}</a></p>
 <p style="font-size:12px;color:#6e6c78;word-break:break-all">Bila tombol tidak bisa diklik, salin tautan ini: ${esc(url)}</p>`;
 
 /** Rincian pembayaran yang ditampilkan di email akses kelas. */
