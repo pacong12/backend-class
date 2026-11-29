@@ -73,7 +73,7 @@ export class PaymentPageService {
         {
           orderNo: order.orderNo, buyerName: order.buyerName, buyerEmail: order.buyerEmail, total: order.total,
           phone: decryptField(order.buyerPhone) ?? null,
-          lineItems: lineItemsFor(item.product.title, item.plan, order.discount, order.total),
+          lineItems: lineItemsFor(item.product.title, item.plan, item.unitPrice, order.discount, order.total),
         },
         payment,
         Math.floor(remaining / 60_000),

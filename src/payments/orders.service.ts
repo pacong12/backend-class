@@ -25,8 +25,12 @@ const newOrderNo = () => {
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
 /** Line item DOKU: total harus sama dengan nominal tagihan (diskon dilebur ke satu baris). */
-export const lineItemsFor = (title: string, plan: { name: string; price: number }, discount: number, total: number) =>
-  discount ? [{ name: `${title} ${plan.name} setelah diskon`, price: total, quantity: 1 }] : [{ name: `${title} ${plan.name}`, price: plan.price, quantity: 1 }];
+/**
+ * Baris tagihan untuk DOKU: jumlahnya harus sama dengan total. `price` = harga paket yang ditagihkan
+ * (sudah dikurangi kredit upgrade, = OrderItem.unitPrice).
+ */
+export const lineItemsFor = (title: string, plan: { name: string }, price: number, discount: number, total: number) =>
+  discount ? [{ name: `${title} ${plan.name} setelah diskon`, price: total, quantity: 1 }] : [{ name: `${title} ${plan.name}`, price, quantity: 1 }];
 
 /** Instruksi bayar untuk frontend. Saat ini selalu REDIRECT ke halaman DOKU (langsung ke metode yang dipilih). */
 export function paymentInstruction(p: { method: string | null; payUrl: string | null; expiresAt: Date | null }) {
@@ -50,23 +54,42 @@ export class OrdersService {
    * Satu-satunya tempat harga dihitung, dipakai oleh cek harga (halaman jualan) dan checkout,
    * sehingga yang ditampilkan selalu sama dengan yang ditagihkan.
    */
-  async quote(dto: { productSlug: string; planCode: string; couponCode?: string }) {
+  async quote(dto: { productSlug: string; planCode: string; couponCode?: string }, buyerEmail?: string) {
     const product = await this.prisma.product.findUnique({ where: { slug: dto.productSlug }, include: { plans: true } });
     const plan = product?.plans.find((p) => p.code === dto.planCode && p.isActive);
     if (!product || !product.isPublished || !plan) throw new NotFoundException('Produk atau paket tidak tersedia.');
-    const subtotal = plan.price;
+    const upgrade = buyerEmail ? await this.upgradeCredit(product, plan, buyerEmail) : null;
+    const subtotal = plan.price - (upgrade?.credit ?? 0);
     const coupon = dto.couponCode ? await this.validCoupon(dto.couponCode, product.id) : null;
     const discount = coupon ? Math.min(subtotal, coupon.type === 'PERCENT' ? Math.floor((subtotal * coupon.value) / 100) : coupon.value) : 0;
-    return { product, plan, coupon, subtotal, discount, total: subtotal - discount };
+    return { product, plan, upgrade, coupon, subtotal, discount, total: subtotal - discount };
+  }
+
+  /**
+   * Upgrade cukup bayar selisih: pemilik paket tier lebih rendah yang masih aktif mendapat potongan
+   * sebesar harga paket yang dimilikinya sekarang (harga daftar saat ini, maksimal harga paket tujuan).
+   */
+  private async upgradeCredit(product: { id: string; plans: { code: string; name: string; price: number }[] }, plan: { tier: number; price: number }, email: string) {
+    const current = await this.prisma.enrollment.findFirst({
+      where: { productId: product.id, user: { email: email.trim().toLowerCase() }, status: 'ACTIVE', tier: { lt: plan.tier }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      orderBy: { tier: 'desc' },
+      select: { planCode: true },
+    });
+    const from = current && product.plans.find((p) => p.code === current.planCode);
+    if (!from) return null;
+    return { fromPlan: { code: from.code, name: from.name }, credit: Math.min(from.price, plan.price) };
   }
 
   /** Versi publik dari quote(): hanya data yang boleh dilihat calon pembeli. */
-  async publicQuote(dto: { productSlug: string; planCode: string; couponCode?: string }) {
-    const q = await this.quote(dto);
+  async publicQuote(dto: { productSlug: string; planCode: string; couponCode?: string }, buyerEmail?: string) {
+    const q = await this.quote(dto, buyerEmail);
     return {
       product: { slug: q.product.slug, title: q.product.title },
       plan: { code: q.plan.code, name: q.plan.name, tier: q.plan.tier },
       coupon: q.coupon ? { code: q.coupon.code, type: q.coupon.type, value: q.coupon.value } : null,
+      /** Hanya untuk pembeli yang login: paket yang sudah dimiliki dan potongannya */
+      upgrade: q.upgrade,
+      price: q.plan.price,
       subtotal: q.subtotal,
       discount: q.discount,
       total: q.total,
@@ -78,7 +101,7 @@ export class OrdersService {
   async checkout(dto: CheckoutDto) {
     const email = dto.buyerEmail.trim().toLowerCase();
     const method = this.assertMethod(dto.paymentMethod);
-    const { product, plan, coupon, subtotal, discount, total } = await this.quote(dto);
+    const { product, plan, coupon, subtotal, discount, total } = await this.quote(dto, email);
 
     // Sudah punya akses dengan tier setara/lebih tinggi → jangan ditagih lagi
     const existing = await this.prisma.enrollment.findFirst({
@@ -96,7 +119,7 @@ export class OrdersService {
       data: {
         orderNo, userId: user?.id, buyerEmail: email, buyerName: dto.buyerName.trim(), buyerPhone: encryptField(dto.buyerPhone),
         subtotal, discount, total, couponId: coupon?.id, expiresAt, viewTokenHash: sha256(viewToken),
-        items: { create: { productId: product.id, planId: plan.id, planCode: plan.code, tier: plan.tier, unitPrice: plan.price } },
+        items: { create: { productId: product.id, planId: plan.id, planCode: plan.code, tier: plan.tier, unitPrice: subtotal } },
         payments: { create: { invoiceNo: orderNo, amount: total, expiresAt, method } },
       },
       include: { payments: true },
@@ -111,7 +134,7 @@ export class OrdersService {
 
     try {
       const paid = await this.startDokuPayment(
-        { ...order, phone: dto.buyerPhone ?? null, lineItems: lineItemsFor(product.title, plan, discount, total) },
+        { ...order, phone: dto.buyerPhone ?? null, lineItems: lineItemsFor(product.title, plan, subtotal, discount, total) },
         { ...payment, method: method ?? null },
         DUE_MINUTES,
       );

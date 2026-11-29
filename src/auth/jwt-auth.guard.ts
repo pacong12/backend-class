@@ -14,10 +14,17 @@ export class JwtAuthGuard implements CanActivate {
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    const req = ctx.switchToHttp().getRequest();
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [ctx.getHandler(), ctx.getClass()])) {
+      // Rute publik tetap boleh tahu siapa yang login (mis. harga upgrade), tapi tidak pernah menolak
+      if (req.headers?.authorization) await this.authenticate(req).catch(() => undefined);
       return true;
     }
-    const req = ctx.switchToHttp().getRequest();
+    await this.authenticate(req);
+    return true;
+  }
+
+  private async authenticate(req: { headers: { authorization?: string }; user?: unknown }) {
     const [type, token] = (req.headers.authorization ?? '').split(' ');
     if (type !== 'Bearer' || !token) throw new UnauthorizedException();
 
@@ -41,6 +48,5 @@ export class JwtAuthGuard implements CanActivate {
     }
     req.user = { id: user.id, email: user.email, role: user.role, emailVerified: !!user.emailVerifiedAt };
     setRequestUser(user.id);
-    return true;
   }
 }

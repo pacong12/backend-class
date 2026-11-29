@@ -30,8 +30,9 @@ export class PaymentsController {
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(200)
   @Post('checkout/quote')
-  quote(@Body() dto: QuoteDto) {
-    return this.orders.publicQuote(dto);
+  quote(@Body() dto: QuoteDto, @Req() req: { user?: AuthUser }) {
+    // Pembeli yang login melihat harga upgrade (selisih); anonim melihat harga penuh
+    return this.orders.publicQuote(dto, req.user?.email);
   }
 
   /** Buat order & dapatkan payUrl DOKU. Kupon 100% → langsung PAID tanpa DOKU. 409 bila sudah punya akses */
