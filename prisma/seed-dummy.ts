@@ -143,16 +143,26 @@ const ckWatch = await prisma.checklistItem.create({ data: { productId: editing.i
 const ckSetup = await prisma.checklistItem.create({ data: { productId: editing.id, label: 'Siapkan footage pertama', position: 2, lessonId: lSetup.id } });
 await prisma.checklistItem.create({ data: { productId: editing.id, label: 'Unggah video pertama', position: 3 } });
 
-// ── Produk 2: satu paket, isi minimal ──
+// ── Produk 2: dua paket; modul lanjutan hanya di Pro (terkunci untuk Reguler) ──
 const foto = await prisma.product.create({
   data: {
-    slug: 'dummy-fotografi-hp', position: maxPos + 2, title: 'Fotografi dengan HP (Dummy)', description: 'Kelas satu paket tanpa harga coret.',
-    isPublished: true, createdAt: ago(30), plans: { create: [{ code: 'reguler', name: 'Reguler', tier: 1, price: 99_000 }] },
+    slug: 'dummy-fotografi-hp', position: maxPos + 2, title: 'Fotografi dengan HP (Dummy)',
+    description: 'Dua paket tanpa harga coret: Reguler untuk dasar, Pro membuka modul editing foto lanjutan.',
+    isPublished: true, createdAt: ago(30),
+    plans: { create: [{ code: 'reguler', name: 'Reguler', tier: 1, price: 99_000 }, { code: 'pro', name: 'Pro', tier: 2, price: 199_000 }] },
   },
   include: { plans: true },
 });
 const fm = await prisma.module.create({ data: { productId: foto.id, title: 'Dasar komposisi', position: 1, isPublished: true } });
 await lesson({ moduleId: fm.id, slug: 'aturan-sepertiga', title: 'Aturan sepertiga', position: 1, videoAssetId: ytIntro.id, isPreview: true });
+await lesson({ moduleId: fm.id, slug: 'sudut-pengambilan', title: 'Sudut pengambilan', position: 2, videoAssetId: ytIntro.id });
+const fm2 = await prisma.module.create({ data: { productId: foto.id, title: 'Cahaya & warna', position: 2, isPublished: true } });
+await lesson({ moduleId: fm2.id, slug: 'golden-hour', title: 'Memanfaatkan golden hour', position: 1, videoAssetId: ytIntro.id });
+const fm3 = await prisma.module.create({
+  data: { productId: foto.id, title: 'Editing foto lanjutan', summary: 'Khusus paket Pro.', position: 3, minTier: 2, isPublished: true },
+});
+await lesson({ moduleId: fm3.id, slug: 'color-grading-hp', title: 'Color grading di HP', position: 1, videoAssetId: ytIntro.id });
+await lesson({ moduleId: fm3.id, slug: 'retouch-potret', title: 'Retouch potret natural', position: 2, videoAssetId: ytIntro.id });
 
 // ── Produk 3: draf, belum terbit (hanya terlihat di admin) ──
 await prisma.product.create({
@@ -329,7 +339,7 @@ await prisma.loginThrottle.createMany({
 
 const app = (process.env.FRONTEND_URL ?? 'http://localhost:5173').split(',')[0].trim().replace(/\/$/, '');
 console.log(`Data dummy siap. Password semua akun: ${PASSWORD}`);
-console.log(`Akun: admin (SUPERADMIN), budi (Pro + Fotografi), siti (Dasar, kupon), andi (belum verifikasi), rina (nonaktif & terkunci), dewi (akses kedaluwarsa), eko (refund) — semua ${DOMAIN}`);
+console.log(`Akun: admin (SUPERADMIN), budi (Pro + Fotografi Reguler), siti (Dasar, kupon), andi (belum verifikasi), rina (nonaktif & terkunci), dewi (akses kedaluwarsa), eko (refund) — semua ${DOMAIN}`);
 console.log(`Halaman bayar tamu: ${app}/checkout/pay/${oGuest.orderNo}?token=${guestToken}`);
 console.log(`Halaman bayar ganti metode: ${app}/checkout/pay/${oChange.orderNo}?token=${changeToken}`);
 console.log('Kupon: DUMMY10 (10%, kelas editing), DUMMYHEMAT (Rp50.000), DUMMYGRATIS (100%, fotografi), DUMMYLAMA (kedaluwarsa), DUMMYOFF (nonaktif)');
