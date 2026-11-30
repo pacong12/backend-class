@@ -100,6 +100,56 @@ export class AdminCommerceService {
     await this.writer.run(actor, 'coupon.delete', 'Coupon', id, () => this.prisma.coupon.delete({ where: { id } }), { code: c.code });
   }
 
+  // ───────── Paket bundel ─────────
+  async bundles() {
+    const rows = await this.prisma.bundle.findMany({
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+      include: {
+        items: { include: { plan: { select: { id: true, code: true, name: true, tier: true, price: true, product: { select: { id: true, slug: true, title: true } } } } } },
+        _count: { select: { orders: { where: { status: 'PAID' } } } },
+      },
+    });
+    return rows.map(({ _count, items, ...b }) => ({
+      ...b,
+      plans: items.map((i) => i.plan),
+      worth: items.reduce((t, i) => t + i.plan.price, 0),
+      soldCount: _count.orders,
+    }));
+  }
+
+  /** Paket harus ada dan masing-masing dari kelas yang berbeda. */
+  private async assertBundlePlans(planIds: string[]) {
+    const plans = await this.prisma.productPlan.findMany({ where: { id: { in: planIds } }, select: { id: true, productId: true } });
+    if (plans.length !== planIds.length) throw new BadRequestException('Ada paket yang tidak ditemukan.');
+    if (new Set(plans.map((p) => p.productId)).size !== plans.length) throw new BadRequestException('Satu kelas hanya boleh satu paket di dalam bundel.');
+  }
+
+  async createBundle(actor: AuthUser, dto: D.CreateBundleDto) {
+    await this.assertBundlePlans(dto.planIds);
+    const { planIds, ...data } = dto;
+    return this.writer.save(actor, 'bundle.create', 'Bundle', () =>
+      this.prisma.bundle.create({ data: { ...data, items: { create: planIds.map((planId) => ({ planId })) } } }), { slug: dto.slug });
+  }
+
+  async updateBundle(actor: AuthUser, id: string, dto: D.UpdateBundleDto) {
+    if (!(await this.prisma.bundle.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Paket bundel tidak ditemukan.');
+    if (dto.planIds) await this.assertBundlePlans(dto.planIds);
+    const { planIds, ...data } = dto;
+    return this.writer.save(actor, 'bundle.update', 'Bundle', () =>
+      this.prisma.bundle.update({
+        where: { id },
+        data: { ...data, ...(planIds ? { items: { deleteMany: {}, create: planIds.map((planId) => ({ planId })) } } : {}) },
+      }), { changes: dto });
+  }
+
+  /** Bundel yang sudah pernah dipesan tidak dihapus (riwayat order tetap utuh); nonaktifkan saja. */
+  async deleteBundle(actor: AuthUser, id: string) {
+    const b = await this.prisma.bundle.findUnique({ where: { id }, include: { _count: { select: { orders: true } } } });
+    if (!b) throw new NotFoundException('Paket bundel tidak ditemukan.');
+    if (b._count.orders > 0) throw new ConflictException('Bundel sudah pernah dipesan; nonaktifkan saja (isActive: false).');
+    await this.writer.run(actor, 'bundle.delete', 'Bundle', id, () => this.prisma.bundle.delete({ where: { id } }), { slug: b.slug });
+  }
+
   // ───────── Audit log ─────────
   async auditLogs(q: D.ListAuditQuery) {
     const p = pageArgs(q);

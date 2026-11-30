@@ -45,6 +45,29 @@ export class AdminCommerceController {
     await this.commerce.deleteCoupon(u, id);
   }
 
+  /** Paket bundel promo + harga satuan (worth) dan jumlah terjual */
+  @Get('bundles')
+  bundles() {
+    return this.commerce.bundles();
+  }
+
+  @Post('bundles')
+  createBundle(@CurrentUser() u: AuthUser, @Body() dto: D.CreateBundleDto) {
+    return this.commerce.createBundle(u, dto);
+  }
+
+  @Patch('bundles/:id')
+  updateBundle(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: D.UpdateBundleDto) {
+    return this.commerce.updateBundle(u, id, dto);
+  }
+
+  /** 409 bila bundel sudah pernah dipesan — nonaktifkan saja dengan isActive=false */
+  @Delete('bundles/:id')
+  @HttpCode(204)
+  async deleteBundle(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.commerce.deleteBundle(u, id);
+  }
+
   /** Riwayat perubahan oleh admin & sistem; `action` = awalan, mis. "order." */
   @Get('audit-logs')
   auditLogs(@Query() q: D.ListAuditQuery) {

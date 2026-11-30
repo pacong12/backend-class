@@ -31,6 +31,7 @@ const invoice = () => `INVDUMMY${String(++invoiceSeq).padStart(4, '0')}${randomB
 // ── Bersihkan data dummy lama (urutan mengikuti foreign key) ──
 await prisma.order.deleteMany({ where: { buyerEmail: { endsWith: DOMAIN } } }); // item, payment, refund ikut
 await prisma.user.deleteMany({ where: { email: { endsWith: DOMAIN } } }); // sesi, token, progres, akses ikut
+await prisma.bundle.deleteMany({ where: { slug: { startsWith: 'dummy-' } } });
 await prisma.product.deleteMany({ where: { slug: { startsWith: 'dummy-' } } }); // modul, lesson, perpustakaan ikut
 await prisma.mediaAsset.deleteMany({ where: { ref: { startsWith: 'dummy/' } } });
 await prisma.mediaAsset.deleteMany({ where: { provider: 'YOUTUBE', filename: 'dummy' } });
@@ -163,6 +164,16 @@ const fm3 = await prisma.module.create({
 });
 await lesson({ moduleId: fm3.id, slug: 'color-grading-hp', title: 'Color grading di HP', position: 1, videoAssetId: ytIntro.id });
 await lesson({ moduleId: fm3.id, slug: 'retouch-potret', title: 'Retouch potret natural', position: 2, videoAssetId: ytIntro.id });
+
+// ── Paket bundel promo: Editing Pro + Fotografi Pro, lebih hemat dari beli satuan ──
+await prisma.bundle.create({
+  data: {
+    slug: 'dummy-kreator-lengkap', title: 'Paket Kreator Lengkap', position: 1, isActive: true,
+    description: 'Editing video + fotografi, dua-duanya paket Pro. Sekali bayar, semua modul terbuka.',
+    price: 349_000,
+    items: { create: [{ planId: editing.plans.find((p) => p.code === 'pro')!.id }, { planId: foto.plans.find((p) => p.code === 'pro')!.id }] },
+  },
+});
 
 // ── Produk 3: draf, belum terbit (hanya terlihat di admin) ──
 await prisma.product.create({

@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
@@ -42,6 +42,11 @@ export class AuthService {
       throw new UnauthorizedException('Email atau password belum cocok.');
     }
     await this.loginThrottle.clear(key);
+    // Akun hanya untuk pembeli: member yang belum pernah membeli kelas apa pun tidak bisa masuk.
+    // Dicek setelah password cocok, jadi tidak membocorkan apa pun ke yang tidak tahu password-nya.
+    if (user.role !== 'SUPERADMIN' && !(await this.prisma.enrollment.count({ where: { userId: user.id } }))) {
+      throw new ForbiddenException('Akun ini belum punya kelas. Pilih kelas dulu: akun framix aktif setelah pembelian pertama.');
+    }
     await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     return this.issueTokens(user.id, user.role, meta);
   }

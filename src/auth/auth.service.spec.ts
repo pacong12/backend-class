@@ -1,4 +1,4 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { createHash } from 'node:crypto';
 import { TooManyAttemptsException } from '../common/too-many-attempts.exception.js';
@@ -16,6 +16,7 @@ function setup() {
     user: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn().mockResolvedValue({ email: 'u@a.com', name: 'Budi Santoso' }), update: vi.fn().mockResolvedValue({ email: 'u@a.com' }), updateMany: vi.fn() },
     session: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), deleteMany: vi.fn() },
     userToken: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), deleteMany: vi.fn(), count: vi.fn().mockResolvedValue(0) },
+    enrollment: { count: vi.fn().mockResolvedValue(1) },
     $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(prisma) : arg)),
   };
   const jwt = { signAsync: vi.fn().mockResolvedValue('access.jwt'), decode: vi.fn(() => ({ exp: Math.floor(Date.now() / 1000) + 900 })) };
@@ -317,6 +318,23 @@ describe('AuthService', () => {
       await service.login('Budi@A.com', user && user.isActive ? WRONG : RIGHT, {}).catch(() => undefined);
       expect(loginThrottle.registerAttempt).toHaveBeenCalledWith('budi@a.com');
       expect(loginThrottle.clear).not.toHaveBeenCalled();
+    });
+
+    it('akun member tanpa pembelian apa pun tidak bisa masuk (setelah password cocok)', async () => {
+      const { service, prisma } = setup();
+      prisma.user.findUnique.mockResolvedValue(known());
+      prisma.enrollment.count.mockResolvedValue(0);
+      await expect(service.login('budi@a.com', RIGHT, {})).rejects.toBeInstanceOf(ForbiddenException);
+      // password salah tetap 401 biasa: status pembelian tidak dibocorkan
+      await expect(service.login('budi@a.com', WRONG, {})).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('admin tetap bisa masuk tanpa pembelian', async () => {
+      const { service, prisma } = setup();
+      prisma.user.findUnique.mockResolvedValue({ ...known(), role: 'SUPERADMIN' });
+      prisma.enrollment.count.mockResolvedValue(0);
+      await expect(service.login('budi@a.com', RIGHT, {})).resolves.toHaveProperty('accessToken');
+      expect(prisma.enrollment.count).not.toHaveBeenCalled();
     });
 
     it('login berhasil membuka kunci', async () => {

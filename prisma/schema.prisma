@@ -184,10 +184,43 @@ model ProductPlan {
   price     Int
   isActive  Boolean @default(true)
 
-  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
-  orderItems OrderItem[]
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderItems  OrderItem[]
+  bundleItems BundleItem[]
 
   @@unique([productId, code])
+}
+
+/// Paket bundel promo: beberapa kelas (masing-masing dengan paketnya) dijual sekali bayar, harga tetap
+model Bundle {
+  id             String   @id @default(uuid())
+  slug           String   @unique
+  title          String
+  description    String?
+  price          Int
+  /// Harga coret opsional; kosong = halaman jualan memakai jumlah harga paket satuannya
+  compareAtPrice Int?
+  isActive       Boolean  @default(false)
+  /// Urutan tampil (kecil = lebih dulu)
+  position       Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  items  BundleItem[]
+  orders Order[]
+
+  @@index([position])
+}
+
+model BundleItem {
+  id       String @id @default(uuid())
+  bundleId String
+  planId   String
+
+  bundle Bundle      @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  plan   ProductPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([bundleId, planId])
 }
 
 model Enrollment {
@@ -538,6 +571,8 @@ model Order {
   currency      String      @default("IDR")
   status        OrderStatus @default(PENDING)
   couponId      String?
+  /// Order dari paket bundel (item-nya tetap satu baris per kelas)
+  bundleId      String?
   paidAt        DateTime?
   expiresAt     DateTime?
   /// Hash SHA-256 token halaman bayar (diberikan ke pembeli saat checkout; membuka instruksi bayar tanpa login)
@@ -547,6 +582,7 @@ model Order {
 
   user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   coupon      Coupon?      @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  bundle      Bundle?      @relation(fields: [bundleId], references: [id], onDelete: SetNull)
   items       OrderItem[]
   payments    Payment[]
   enrollments Enrollment[]

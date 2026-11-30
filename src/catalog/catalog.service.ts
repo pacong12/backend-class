@@ -2,6 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { LESSON_DURATION_SELECT, lessonDuration } from '../content/lesson-duration.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LESSON_MEDIA_SELECT, LessonThumbnails } from '../content/lesson-thumbnail.js';
+import { mediaView } from '../content/media-view.js';
+import { StorageService } from '../storage/storage.service.js';
 
 const PUBLISHED_LESSONS = { where: { isPublished: true }, orderBy: { position: 'asc' as const } };
 
@@ -11,7 +13,21 @@ export class CatalogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly thumbnails: LessonThumbnails,
+    private readonly storage: StorageService,
   ) {}
+
+  /**
+   * Trailer: video lesson preview untuk siapa saja tanpa login (akun hanya ada setelah membeli).
+   * Hanya video-nya; isi blok, unduhan, prompt, dll. tetap khusus pembeli.
+   */
+  async preview(slug: string, lessonId: string) {
+    const lesson = await this.prisma.lesson.findFirst({
+      where: { id: lessonId, isPreview: true, isPublished: true, module: { isPublished: true, product: { slug, isPublished: true } } },
+      select: { id: true, title: true, summary: true, videoAsset: { select: { kind: true, provider: true, ref: true, durationSec: true } } },
+    });
+    if (!lesson?.videoAsset) throw new NotFoundException('Trailer tidak ditemukan.');
+    return { id: lesson.id, title: lesson.title, summary: lesson.summary, video: await mediaView(this.storage, lesson.videoAsset, 4 * 3600) };
+  }
 
   async list() {
     const products = await this.prisma.product.findMany({
@@ -24,6 +40,34 @@ export class CatalogService {
       },
     });
     return products.map(({ modules, ...p }) => ({ ...p, ...this.stats(modules), startingPrice: this.startingPrice(p) }));
+  }
+
+  /** Paket bundel aktif yang semua isinya bisa dibeli: isi, harga, dan nilai satuannya (worth). */
+  async bundles() {
+    const rows = await this.prisma.bundle.findMany({
+      where: { isActive: true },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+      select: {
+        slug: true, title: true, description: true, price: true, compareAtPrice: true,
+        items: {
+          select: {
+            plan: {
+              select: {
+                code: true, name: true, tier: true, price: true, isActive: true,
+                product: { select: { slug: true, title: true, coverUrl: true, isPublished: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    return rows
+      .filter((b) => b.items.length && b.items.every((i) => i.plan.isActive && i.plan.product.isPublished))
+      .map(({ items, ...b }) => ({
+        ...b,
+        items: items.map(({ plan: { isActive: _a, product: { isPublished: _p, ...product }, ...plan } }) => ({ product, plan })),
+        worth: items.reduce((t, i) => t + i.plan.price, 0),
+      }));
   }
 
   async detail(slug: string) {

@@ -1,4 +1,4 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { CacheControl, PUBLIC_SHORT } from '../common/cache-control.js';
 import { Public } from '../common/decorators.js';
@@ -15,6 +15,18 @@ export class CatalogController {
   @Get()
   list() {
     return this.catalog.list();
+  }
+
+  /** Paket bundel promo yang sedang aktif */
+  @Get('bundles')
+  bundles() {
+    return this.catalog.bundles();
+  }
+
+  /** Trailer: video lesson preview, bisa ditonton tanpa login */
+  @Get(':slug/preview/:lessonId')
+  preview(@Param('slug') slug: string, @Param('lessonId', ParseUUIDPipe) lessonId: string) {
+    return this.catalog.preview(slug, lessonId);
   }
 
   /** Detail kelas untuk halaman jualan: paket & silabus (judul/durasi saja); previewLessonId bisa ditonton gratis */

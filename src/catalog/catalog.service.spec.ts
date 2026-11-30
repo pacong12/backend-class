@@ -19,7 +19,8 @@ const productRow = (over: Record<string, unknown> = {}) => ({
 function setup() {
   const prisma = { product: { findMany: vi.fn(), findFirst: vi.fn() } };
   const thumbnails = { view: vi.fn().mockResolvedValue({ thumbnail: null, thumbnailUrl: null }) };
-  return { service: new CatalogService(prisma as any, thumbnails as any), prisma, thumbnails };
+  const storage = { readUrl: vi.fn().mockResolvedValue({ url: 'https://signed.test/v', expiresAt: new Date(0) }) };
+  return { service: new CatalogService(prisma as any, thumbnails as any, storage as any), prisma, thumbnails, storage };
 }
 
 describe('CatalogService', () => {
