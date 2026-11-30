@@ -21,10 +21,10 @@ afterAll(async () => {
 });
 
 describe('Akses kelas member', () => {
-  it('belum membeli: kelas 403, lesson 403, kecuali lesson preview', async () => {
+  it('belum membeli: kelas 403, semua lesson 403 termasuk preview (trailer lewat katalog publik)', async () => {
     await t.http().get(`/api/courses/${slug('akses')}`).set(auth(outsider)).expect(403);
     await t.http().get(`/api/lessons/${course.lessons.dasar.id}`).set(auth(outsider)).expect(403);
-    await t.http().get(`/api/lessons/${course.lessons.preview.id}`).set(auth(outsider)).expect(200);
+    await t.http().get(`/api/lessons/${course.lessons.preview.id}`).set(auth(outsider)).expect(403);
   });
 
   it('paket dasar: draf tidak terlihat, lesson paket Pro & lesson berprasyarat terkunci', async () => {

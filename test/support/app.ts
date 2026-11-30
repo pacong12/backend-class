@@ -64,8 +64,17 @@ function withRandomIp(agent: Agent): HttpClient {
 export const randomPassword = () => `${randomBytes(12).toString('hex').replace(/(.)\1+/g, '$1')}-Qk${randomBytes(2).readUInt16BE() % 10}x`;
 export const PASSWORD = randomPassword();
 
-export async function createUser(t: TestApp, name: string, role: 'USER' | 'SUPERADMIN' = 'USER') {
-  return t.prisma.user.create({ data: { email: email(name), name, role, passwordHash: await argon2.hash(PASSWORD) } });
+/**
+ * Akun hanya bisa masuk bila punya minimal satu kelas, jadi USER diberi satu kelas lain (di luar kelas yang diuji).
+ * `withClass: false` → akun tanpa pembelian.
+ */
+export async function createUser(t: TestApp, name: string, role: 'USER' | 'SUPERADMIN' = 'USER', { withClass = true } = {}) {
+  const user = await t.prisma.user.create({ data: { email: email(name), name, role, passwordHash: await argon2.hash(PASSWORD) } });
+  if (withClass && role === 'USER') {
+    const other = await t.prisma.product.upsert({ where: { slug: slug('kelas-lain') }, update: {}, create: { slug: slug('kelas-lain'), title: 'Kelas lain' } });
+    await enroll(t, user.id, other.id);
+  }
+  return user;
 }
 
 /** Login → access token + cookie refresh (header Set-Cookie). */
