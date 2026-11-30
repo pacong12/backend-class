@@ -12,7 +12,7 @@ const user = (over: Record<string, unknown> = {}) => ({ id: 'u1', email: 'budi@a
 function setup() {
   const del = () => ({ deleteMany: vi.fn() });
   const tx = {
-    order: { findMany: vi.fn().mockResolvedValue([{ id: 'o1', orderNo: 'INV-1' }, { id: 'o2', orderNo: 'INV-2' }]), updateMany: vi.fn() },
+    order: { findMany: vi.fn().mockResolvedValue([{ id: 'o1', payments: [{ invoiceNo: 'INV-1' }, { invoiceNo: 'INV-1M1' }] }, { id: 'o2', payments: [{ invoiceNo: 'INV-2' }] }]), updateMany: vi.fn() },
     payment: { updateMany: vi.fn() },
     refund: { updateMany: vi.fn() },
     session: del(), userToken: del(), lessonProgress: del(), checklistProgress: del(), enrollment: del(), loginThrottle: del(), brandProfile: del(), promptFavorite: del(),
@@ -48,7 +48,8 @@ describe('PrivacyService.anonymize', () => {
     expect(s.tx.refund.updateMany).toHaveBeenCalledWith({ where: { orderId: { in: ['o1', 'o2'] } }, data: { reason: '[dihapus: permintaan pemilik data]' } });
     const sql = s.tx.$executeRaw.mock.calls[0];
     expect(sql[0].join('?')).toMatch(/UPDATE "PaymentWebhookEvent".*jsonb_build_object\('redacted', true/s);
-    expect(sql[1]).toEqual(['INV-1', 'INV-2']);
+    // Termasuk percobaan bayar setelah ganti metode (<orderNo>M1)
+    expect(sql[1]).toEqual(['INV-1', 'INV-1M1', 'INV-2']);
   });
 
   it('aktivitas, sesi, akses, kunci login, dan meta audit dihapus', async () => {
@@ -59,6 +60,8 @@ describe('PrivacyService.anonymize', () => {
     }
     expect(s.tx.loginThrottle.deleteMany).toHaveBeenCalledWith({ where: { key: 'budi@a.com' } });
     expect(s.tx.auditLog.updateMany).toHaveBeenCalledWith({ where: { targetType: 'User', targetId: 'u1' }, data: { meta: Prisma.DbNull } });
+    // Audit refund menyalin alasan refund
+    expect(s.tx.auditLog.updateMany).toHaveBeenCalledWith({ where: { targetType: 'Order', targetId: { in: ['o1', 'o2'] } }, data: { meta: Prisma.DbNull } });
   });
 
   it('dicatat di audit log & konfirmasi dikirim ke email asli', async () => {
