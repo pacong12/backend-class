@@ -31,7 +31,7 @@ export class PaymentsController {
   @HttpCode(200)
   @Post('checkout/quote')
   quote(@Body() dto: QuoteDto, @Req() req: { user?: AuthUser }) {
-    // Pembeli yang login melihat harga upgrade (selisih); anonim melihat harga penuh
+    // Pembeli yang login melihat kelas mana di bundel yang sudah ia punya
     return this.orders.publicQuote(dto, req.user?.email);
   }
 

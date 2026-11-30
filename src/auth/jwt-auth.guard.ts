@@ -16,7 +16,7 @@ export class JwtAuthGuard implements CanActivate {
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest();
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [ctx.getHandler(), ctx.getClass()])) {
-      // Rute publik tetap boleh tahu siapa yang login (mis. harga upgrade), tapi tidak pernah menolak
+      // Rute publik tetap boleh tahu siapa yang login (mis. kelas di bundel yang sudah dimiliki), tapi tidak pernah menolak
       if (req.headers?.authorization) await this.authenticate(req).catch(() => undefined);
       return true;
     }

@@ -320,13 +320,27 @@ describe('AuthService', () => {
       expect(loginThrottle.clear).not.toHaveBeenCalled();
     });
 
-    it('akun member tanpa pembelian apa pun tidak bisa masuk (setelah password cocok)', async () => {
+    it('akun tanpa kelas tidak bisa masuk walau password benar', async () => {
       const { service, prisma } = setup();
       prisma.user.findUnique.mockResolvedValue(known());
       prisma.enrollment.count.mockResolvedValue(0);
       await expect(service.login('budi@a.com', RIGHT, {})).rejects.toBeInstanceOf(ForbiddenException);
-      // password salah tetap 401 biasa: status pembelian tidak dibocorkan
+    });
+
+    it('akun tanpa kelas + password salah tetap 401 biasa (status pembelian tidak bocor)', async () => {
+      const { service, prisma } = setup();
+      prisma.user.findUnique.mockResolvedValue(known());
+      prisma.enrollment.count.mockResolvedValue(0);
       await expect(service.login('budi@a.com', WRONG, {})).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(prisma.enrollment.count).not.toHaveBeenCalled();
+    });
+
+    it('sesi lama akun tanpa kelas tidak bisa diperpanjang', async () => {
+      const { service, prisma } = setup();
+      prisma.session.findUnique.mockResolvedValue({ id: 's1', userId: 'u1', expiresAt: new Date(Date.now() + 60_000), revokedAt: null, user: { id: 'u1', role: 'USER', isActive: true, credentialsChangedAt: null } });
+      prisma.enrollment.count.mockResolvedValue(0);
+      await expect(service.refresh('tok', {})).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(prisma.session.create).not.toHaveBeenCalled();
     });
 
     it('admin tetap bisa masuk tanpa pembelian', async () => {

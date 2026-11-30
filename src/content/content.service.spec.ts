@@ -55,12 +55,11 @@ describe('ContentService – akses lesson (via setProgress)', () => {
     await expect(open(s, admin)).resolves.toMatchObject({ completed: true });
   });
 
-  it('lesson preview terbuka tanpa enrollment', async () => {
+  it('lesson preview tetap butuh kelasnya (videonya tersedia sebagai trailer publik)', async () => {
     const s = setup();
     s.prisma.lesson.findUnique.mockResolvedValue(lessonRow({ isPreview: true }));
-    s.prisma.lessonProgress.upsert.mockResolvedValue({ completedAt: new Date(), lastPositionSec: 0 });
-    await expect(open(s)).resolves.toMatchObject({ completed: true });
-    expect(s.access.resolve).not.toHaveBeenCalled();
+    s.access.resolve.mockResolvedValue(null);
+    await expect(open(s)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('403 tanpa enrollment', async () => {

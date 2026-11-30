@@ -74,9 +74,9 @@ const maxPos = (await prisma.product.aggregate({ _max: { position: true } }))._m
 const editing = await prisma.product.create({
   data: {
     slug: 'dummy-editing-video', position: maxPos + 1, title: 'Editing Video dengan AI (Dummy)',
-    description: 'Kelas dummy lengkap: dua paket, modul khusus Pro, lesson preview, prasyarat, perpustakaan.',
+    description: 'Kelas dummy lengkap: satu harga, lesson preview, prasyarat, perpustakaan.',
     coverUrl: 'https://picsum.photos/seed/dummy-editing/1200/630', compareAtPrice: 399_000, isPublished: true, createdAt: ago(35),
-    plans: { create: [{ code: 'dasar', name: 'Dasar', tier: 1, price: 149_000 }, { code: 'pro', name: 'Pro', tier: 2, price: 299_000 }] },
+    plans: { create: [{ code: 'kelas', name: 'Akses penuh', tier: 1, price: 299_000 }] },
   },
   include: { plans: true },
 });
@@ -84,7 +84,7 @@ const plan = (code: string) => editing.plans.find((p) => p.code === code)!;
 
 const m1 = await prisma.module.create({ data: { productId: editing.id, title: 'Mulai di Sini', summary: 'Gratis ditonton sebelum membeli.', position: 1, isPublished: true } });
 const m2 = await prisma.module.create({ data: { productId: editing.id, title: 'Teknik Dasar', position: 2, isPublished: true } });
-const m3 = await prisma.module.create({ data: { productId: editing.id, title: 'Teknik Lanjut', summary: 'Khusus paket Pro.', position: 3, minTier: 2, isPublished: true } });
+const m3 = await prisma.module.create({ data: { productId: editing.id, title: 'Teknik Lanjut', position: 3, isPublished: true } });
 await prisma.module.create({ data: { productId: editing.id, title: 'Modul draf (hanya admin)', position: 4, isPublished: false } });
 
 const lesson = (data: Prisma.LessonUncheckedCreateInput) => prisma.lesson.create({ data: { isPublished: true, ...data } });
@@ -110,7 +110,7 @@ const lCut = await lesson({ moduleId: m2.id, slug: 'potong-dan-transisi', title:
 const lText = await lesson({ moduleId: m2.id, slug: 'checklist-export', title: 'Checklist sebelum export', position: 3, type: 'TEXT', durationSec: 300,
   blocks: { create: [{ position: 1, type: 'MARKDOWN', content: { text: '1. Cek audio\n2. Cek warna\n3. Export 1080p' } }] } });
 await lesson({ moduleId: m2.id, slug: 'draf', title: 'Lesson draf (hanya admin)', position: 4, isPublished: false });
-const lGrade = await lesson({ moduleId: m3.id, slug: 'color-grading', title: 'Color grading otomatis', position: 1, videoAssetId: r2Video.id, minTier: 2 });
+const lGrade = await lesson({ moduleId: m3.id, slug: 'color-grading', title: 'Color grading otomatis', position: 1, videoAssetId: r2Video.id });
 
 // Perpustakaan
 const catIde = await prisma.promptCategory.create({ data: { productId: editing.id, name: 'Ide & naskah', position: 1 } });
@@ -120,16 +120,16 @@ await prisma.prompt.createMany({
     { categoryId: catIde.id, title: 'Ide konten 30 detik', description: 'Untuk Reels/TikTok', content: 'Buatkan 5 ide video 30 detik tentang {topik} untuk {audiens}.', position: 1, isPublished: true },
     { categoryId: catIde.id, title: 'Hook pembuka', content: 'Tulis kalimat pembuka 2 detik untuk video tentang {topik}.', position: 2, isPublished: true, lessonId: lIntro.id },
     { categoryId: catEdit.id, title: 'Daftar potongan', content: 'Dari transkrip berikut, tandai bagian yang bisa dipotong: {transkrip}', position: 1, isPublished: true, lessonId: lCut.id },
-    { categoryId: catEdit.id, title: 'Grading sinematik (Pro)', content: 'Sarankan pengaturan warna untuk footage {kondisi_cahaya}.', position: 2, minTier: 2, isPublished: true, lessonId: lGrade.id },
+    { categoryId: catEdit.id, title: 'Grading sinematik', content: 'Sarankan pengaturan warna untuk footage {kondisi_cahaya}.', position: 2, isPublished: true, lessonId: lGrade.id },
     { categoryId: catEdit.id, title: 'Prompt draf (hanya admin)', content: 'Belum selesai.', position: 3, isPublished: false },
   ],
 });
 const grpAset = await prisma.downloadGroup.create({ data: { productId: editing.id, name: 'Aset', position: 1 } });
-const grpPro = await prisma.downloadGroup.create({ data: { productId: editing.id, name: 'Bonus Pro', position: 2 } });
+const grpPro = await prisma.downloadGroup.create({ data: { productId: editing.id, name: 'Bonus', position: 2 } });
 await prisma.download.createMany({
   data: [
     { groupId: grpAset.id, assetId: r2Pdf.id, title: 'Cheatsheet shortcut', description: 'PDF 1 halaman', position: 1, isPublished: true },
-    { groupId: grpPro.id, assetId: r2File.id, title: 'Preset warna', description: 'Khusus paket Pro', minTier: 2, position: 1, isPublished: true },
+    { groupId: grpPro.id, assetId: r2File.id, title: 'Preset warna', position: 1, isPublished: true },
   ],
 });
 const sheet = await prisma.styleSheet.create({ data: { productId: editing.id, title: 'Gaya editing populer', description: 'Resep gaya siap pakai', position: 1, isPublished: true } });
@@ -144,13 +144,13 @@ const ckWatch = await prisma.checklistItem.create({ data: { productId: editing.i
 const ckSetup = await prisma.checklistItem.create({ data: { productId: editing.id, label: 'Siapkan footage pertama', position: 2, lessonId: lSetup.id } });
 await prisma.checklistItem.create({ data: { productId: editing.id, label: 'Unggah video pertama', position: 3 } });
 
-// ── Produk 2: dua paket; modul lanjutan hanya di Pro (terkunci untuk Reguler) ──
+// ── Produk 2: satu harga, tanpa harga coret ──
 const foto = await prisma.product.create({
   data: {
     slug: 'dummy-fotografi-hp', position: maxPos + 2, title: 'Fotografi dengan HP (Dummy)',
-    description: 'Dua paket tanpa harga coret: Reguler untuk dasar, Pro membuka modul editing foto lanjutan.',
+    description: 'Dari komposisi, cahaya, sampai editing foto di HP.',
     isPublished: true, createdAt: ago(30),
-    plans: { create: [{ code: 'reguler', name: 'Reguler', tier: 1, price: 99_000 }, { code: 'pro', name: 'Pro', tier: 2, price: 199_000 }] },
+    plans: { create: [{ code: 'kelas', name: 'Akses penuh', tier: 1, price: 199_000 }] },
   },
   include: { plans: true },
 });
@@ -160,18 +160,18 @@ await lesson({ moduleId: fm.id, slug: 'sudut-pengambilan', title: 'Sudut pengamb
 const fm2 = await prisma.module.create({ data: { productId: foto.id, title: 'Cahaya & warna', position: 2, isPublished: true } });
 await lesson({ moduleId: fm2.id, slug: 'golden-hour', title: 'Memanfaatkan golden hour', position: 1, videoAssetId: ytIntro.id });
 const fm3 = await prisma.module.create({
-  data: { productId: foto.id, title: 'Editing foto lanjutan', summary: 'Khusus paket Pro.', position: 3, minTier: 2, isPublished: true },
+  data: { productId: foto.id, title: 'Editing foto lanjutan', position: 3, isPublished: true },
 });
 await lesson({ moduleId: fm3.id, slug: 'color-grading-hp', title: 'Color grading di HP', position: 1, videoAssetId: ytIntro.id });
 await lesson({ moduleId: fm3.id, slug: 'retouch-potret', title: 'Retouch potret natural', position: 2, videoAssetId: ytIntro.id });
 
-// ── Paket bundel promo: Editing Pro + Fotografi Pro, lebih hemat dari beli satuan ──
+// ── Paket bundel promo: Editing + Fotografi, lebih hemat dari beli satuan ──
 await prisma.bundle.create({
   data: {
     slug: 'dummy-kreator-lengkap', title: 'Paket Kreator Lengkap', position: 1, isActive: true,
-    description: 'Editing video + fotografi, dua-duanya paket Pro. Sekali bayar, semua modul terbuka.',
+    description: 'Editing video + fotografi. Sekali bayar, dua kelas langsung terbuka.',
     price: 349_000,
-    items: { create: [{ planId: editing.plans.find((p) => p.code === 'pro')!.id }, { planId: foto.plans.find((p) => p.code === 'pro')!.id }] },
+    items: { create: [{ planId: editing.plans.find((p) => p.code === 'kelas')!.id }, { planId: foto.plans.find((p) => p.code === 'kelas')!.id }] },
   },
 });
 
@@ -227,36 +227,35 @@ async function order(o: {
   return { ...created, plan: p };
 }
 
-const oBudiPro = await order({ buyer: 'budi', name: 'Budi Santoso', phone: '6281234500001', userId: budi.id, product: editing, planCode: 'pro', status: 'PAID',
+const oBudiPro = await order({ buyer: 'budi', name: 'Budi Santoso', phone: '6281234500001', userId: budi.id, product: editing, planCode: 'kelas', status: 'PAID',
   createdAt: ago(20), attempts: [{ method: 'VIRTUAL_ACCOUNT_BCA', status: 'SUCCESS', paidAt: new Date(ago(20).getTime() + 15 * 60_000) }] });
-const oSiti = await order({ buyer: 'siti', name: 'Siti Rahma', userId: siti.id, product: editing, planCode: 'dasar', status: 'PAID', couponCode: 'DUMMY10', discount: 14_900,
+const oSiti = await order({ buyer: 'siti', name: 'Siti Rahma', userId: siti.id, product: editing, planCode: 'kelas', status: 'PAID', couponCode: 'DUMMY10', discount: 29_900,
   createdAt: ago(9), attempts: [{ method: 'EMONEY_OVO', status: 'SUCCESS', paidAt: new Date(ago(9).getTime() + 3 * 60_000) }] });
 // Pembeli ganti metode: VA BCA ditinggal (EXPIRED), bayar lewat VA BRI
-const oBudiFoto = await order({ buyer: 'budi', name: 'Budi Santoso', userId: budi.id, product: foto, planCode: 'reguler', status: 'PAID', createdAt: ago(4),
+const oBudiFoto = await order({ buyer: 'budi', name: 'Budi Santoso', userId: budi.id, product: foto, planCode: 'kelas', status: 'PAID', createdAt: ago(4),
   attempts: [{ method: 'VIRTUAL_ACCOUNT_BCA', status: 'EXPIRED' }, { method: 'VIRTUAL_ACCOUNT_BRI', status: 'SUCCESS', paidAt: new Date(ago(4).getTime() + 20 * 60_000) }] });
-const oDewiFree = await order({ buyer: 'dewi', name: 'Dewi Lestari', userId: dewi.id, product: foto, planCode: 'reguler', status: 'PAID', couponCode: 'DUMMYGRATIS', discount: 99_000,
+const oDewiFree = await order({ buyer: 'dewi', name: 'Dewi Lestari', userId: dewi.id, product: foto, planCode: 'kelas', status: 'PAID', couponCode: 'DUMMYGRATIS', discount: 199_000,
   createdAt: ago(15), attempts: [{ method: 'FREE', status: 'SUCCESS', paidAt: ago(15) }] });
-const oEko = await order({ buyer: 'eko', name: 'Eko Saputra', userId: eko.id, product: editing, planCode: 'dasar', status: 'REFUNDED', createdAt: ago(11),
+const oEko = await order({ buyer: 'eko', name: 'Eko Saputra', userId: eko.id, product: editing, planCode: 'kelas', status: 'REFUNDED', createdAt: ago(11),
   attempts: [{ method: 'ONLINE_TO_OFFLINE_ALFA', status: 'SUCCESS', paidAt: new Date(ago(11).getTime() + 2 * 3_600_000) }] });
 // Tamu (belum punya akun) — masih menunggu bayar; bisa dibuka di halaman bayar dengan token di bawah
 const guestToken = randomBytes(24).toString('base64url');
-const oGuest = await order({ buyer: 'tamu', name: 'Pembeli Tamu', phone: '6281234500009', product: editing, planCode: 'dasar', status: 'PENDING', createdAt: ago(0, 0.25),
+const oGuest = await order({ buyer: 'tamu', name: 'Pembeli Tamu', phone: '6281234500009', product: editing, planCode: 'kelas', status: 'PENDING', createdAt: ago(0, 0.25),
   expiresAt: later(45), viewToken: guestToken, attempts: [{ method: 'VIRTUAL_ACCOUNT_BRI', status: 'PENDING' }] });
 // Menunggu bayar setelah ganti metode (dua percobaan masih terbuka; yang terbaru dipakai halaman bayar)
 const changeToken = randomBytes(24).toString('base64url');
-const oChange = await order({ buyer: 'ganti-metode', name: 'Pembeli Ganti Metode', product: editing, planCode: 'pro', status: 'PENDING', createdAt: ago(0, 0.2),
+const oChange = await order({ buyer: 'ganti-metode', name: 'Pembeli Ganti Metode', product: editing, planCode: 'kelas', status: 'PENDING', createdAt: ago(0, 0.2),
   expiresAt: later(48), viewToken: changeToken, attempts: [{ method: 'VIRTUAL_ACCOUNT_BCA', status: 'PENDING' }, { method: 'EMONEY_DANA', status: 'PENDING' }] });
-await order({ buyer: 'kedaluwarsa', name: 'Pembeli Kedaluwarsa', product: editing, planCode: 'pro', status: 'EXPIRED', createdAt: ago(6),
+await order({ buyer: 'kedaluwarsa', name: 'Pembeli Kedaluwarsa', product: editing, planCode: 'kelas', status: 'EXPIRED', createdAt: ago(6),
   attempts: [{ method: 'VIRTUAL_ACCOUNT_BNI', status: 'EXPIRED' }] });
-await order({ buyer: 'gagal', name: 'Pembeli Gagal', product: foto, planCode: 'reguler', status: 'FAILED', createdAt: ago(2),
+await order({ buyer: 'gagal', name: 'Pembeli Gagal', product: foto, planCode: 'kelas', status: 'FAILED', createdAt: ago(2),
   attempts: [{ method: 'CREDIT_CARD', status: 'FAILED', payUrl: false }] }); // DOKU menolak saat membuat halaman bayar
 // Andi (belum verifikasi email) membeli sebagai tamu dengan email akunnya: tidak terlihat di akunnya sampai verifikasi
-await order({ buyer: 'andi', name: 'Andi Pratama', product: foto, planCode: 'reguler', status: 'PENDING', createdAt: ago(0, 0.5), expiresAt: later(30),
+await order({ buyer: 'andi', name: 'Andi Pratama', product: foto, planCode: 'kelas', status: 'PENDING', createdAt: ago(0, 0.5), expiresAt: later(30),
   attempts: [{ method: 'VIRTUAL_ACCOUNT_BANK_MANDIRI', status: 'PENDING' }] });
 // Order lunas lain untuk statistik harian (tersebar 30 hari)
 for (const [i, days] of [27, 24, 21, 17, 13, 8, 5, 3, 1].entries()) {
-  const pro = i % 3 === 0;
-  await order({ buyer: `pembeli${i + 1}`, name: `Pembeli ${i + 1}`, product: i % 4 === 3 ? foto : editing, planCode: i % 4 === 3 ? 'reguler' : pro ? 'pro' : 'dasar', status: 'PAID',
+  await order({ buyer: `pembeli${i + 1}`, name: `Pembeli ${i + 1}`, product: i % 4 === 3 ? foto : editing, planCode: 'kelas', status: 'PAID',
     createdAt: ago(days, i), attempts: [{ method: ['VIRTUAL_ACCOUNT_BCA', 'EMONEY_SHOPEE_PAY', 'VIRTUAL_ACCOUNT_BANK_MANDIRI', 'ONLINE_TO_OFFLINE_INDOMARET'][i % 4], status: 'SUCCESS', paidAt: ago(days, i - 0.5) }] });
 }
 
@@ -266,12 +265,12 @@ await prisma.refund.create({ data: { orderId: oEko.id, amount: 100_000, reason: 
 // ── Akses kelas: tiap status ──
 await prisma.enrollment.createMany({
   data: [
-    { userId: budi.id, productId: editing.id, planCode: 'pro', tier: 2, orderId: oBudiPro.id, grantedAt: oBudiPro.paidAt! },
-    { userId: budi.id, productId: foto.id, planCode: 'reguler', tier: 1, orderId: oBudiFoto.id, grantedAt: oBudiFoto.paidAt! },
-    { userId: siti.id, productId: editing.id, planCode: 'dasar', tier: 1, orderId: oSiti.id, grantedAt: oSiti.paidAt! },
-    { userId: dewi.id, productId: foto.id, planCode: 'reguler', tier: 1, orderId: oDewiFree.id, status: 'EXPIRED', grantedAt: ago(15), expiresAt: ago(1) },
-    { userId: eko.id, productId: editing.id, planCode: 'dasar', tier: 1, orderId: oEko.id, status: 'REVOKED', grantedAt: ago(11) },
-    { userId: rina.id, productId: editing.id, planCode: 'dasar', tier: 1, grantedAt: ago(27) }, // diberikan admin (tanpa order); akunnya dinonaktifkan
+    { userId: budi.id, productId: editing.id, planCode: 'kelas', tier: 1, orderId: oBudiPro.id, grantedAt: oBudiPro.paidAt! },
+    { userId: budi.id, productId: foto.id, planCode: 'kelas', tier: 1, orderId: oBudiFoto.id, grantedAt: oBudiFoto.paidAt! },
+    { userId: siti.id, productId: editing.id, planCode: 'kelas', tier: 1, orderId: oSiti.id, grantedAt: oSiti.paidAt! },
+    { userId: dewi.id, productId: foto.id, planCode: 'kelas', tier: 1, orderId: oDewiFree.id, status: 'EXPIRED', grantedAt: ago(15), expiresAt: ago(1) },
+    { userId: eko.id, productId: editing.id, planCode: 'kelas', tier: 1, orderId: oEko.id, status: 'REVOKED', grantedAt: ago(11) },
+    { userId: rina.id, productId: editing.id, planCode: 'kelas', tier: 1, grantedAt: ago(27) }, // diberikan admin (tanpa order); akunnya dinonaktifkan
   ],
 });
 
@@ -333,7 +332,7 @@ await prisma.auditLog.createMany({
   data: [
     audit('product.create', 'Product', editing.id, { slug: editing.slug }, ago(35)),
     audit('product.reorder', 'Product', 'catalog', {}, ago(30)),
-    audit('enrollment.grant', 'Enrollment', rina.id, { productId: editing.id, planCode: 'dasar' }, ago(27)),
+    audit('enrollment.grant', 'Enrollment', rina.id, { productId: editing.id, planCode: 'kelas' }, ago(27)),
     audit('order.refund', 'Order', oEko.id, { amount: 100_000, reason: 'Pembeli salah pilih kelas (dummy)' }, ago(10)),
     audit('user.update', 'User', rina.id, { changes: { isActive: false } }, ago(3)),
     audit('media.upload', 'MediaAsset', r2Video.id, { key: r2Video.ref, sizeBytes: 48_000_000 }, ago(33)),
@@ -350,7 +349,7 @@ await prisma.loginThrottle.createMany({
 
 const app = (process.env.FRONTEND_URL ?? 'http://localhost:5173').split(',')[0].trim().replace(/\/$/, '');
 console.log(`Data dummy siap. Password semua akun: ${PASSWORD}`);
-console.log(`Akun: admin (SUPERADMIN), budi (Pro + Fotografi Reguler), siti (Dasar, kupon), andi (belum verifikasi), rina (nonaktif & terkunci), dewi (akses kedaluwarsa), eko (refund) — semua ${DOMAIN}`);
+console.log(`Akun: admin (SUPERADMIN), budi (Editing + Fotografi), siti (Editing, kupon), andi (belum verifikasi), rina (nonaktif & terkunci), dewi (akses kedaluwarsa), eko (refund) — semua ${DOMAIN}`);
 console.log(`Halaman bayar tamu: ${app}/checkout/pay/${oGuest.orderNo}?token=${guestToken}`);
 console.log(`Halaman bayar ganti metode: ${app}/checkout/pay/${oChange.orderNo}?token=${changeToken}`);
 console.log('Kupon: DUMMY10 (10%, kelas editing), DUMMYHEMAT (Rp50.000), DUMMYGRATIS (100%, fotografi), DUMMYLAMA (kedaluwarsa), DUMMYOFF (nonaktif)');

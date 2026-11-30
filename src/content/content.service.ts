@@ -113,9 +113,10 @@ export class ContentService {
     if (!lesson || (!admin && (!lesson.isPublished || !lesson.module.isPublished || !lesson.module.product.isPublished))) {
       throw new NotFoundException('Pelajaran tidak ditemukan.');
     }
-    if (!(lesson.isPreview && !admin)) {
-      const access = await this.access.resolve(user, lesson.module.productId);
-      if (!access) throw new ForbiddenException('Kamu belum punya akses ke kelas ini.');
+    // Kelas harus dimiliki, termasuk untuk lesson preview (videonya tersedia sebagai trailer publik di katalog)
+    const access = await this.access.resolve(user, lesson.module.productId);
+    if (!access) throw new ForbiddenException('Kamu belum punya akses ke kelas ini.');
+    if (!lesson.isPreview) {
       if (access.tier < Math.max(lesson.module.minTier, lesson.minTier)) {
         throw new ForbiddenException('Pelajaran ini tersedia di paket yang lebih tinggi.');
       }
