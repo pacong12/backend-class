@@ -242,6 +242,20 @@ Penghapusan = anonimisasi: email, nama, HP, sesi, progres, akses, dan data pembe
 dihapus; catatan transaksi (nomor order, nominal, metode, tanggal) tetap ada tanpa identitas untuk
 pembukuan. Lama penyimpanan catatan transaksi sebaiknya dikonsultasikan dengan ahli hukum/akuntan.
 
+### Masa simpan
+
+Job harian 02.00 (`src/privacy/retention.service.ts`, angka di `RETENTION`):
+
+| Data | Setelah | Tindakan |
+|---|---|---|
+| Order tak dibayar (EXPIRED/FAILED) | 30 hari | nama/email/HP pembeli, respons & notifikasi DOKU dihapus; nominal tetap |
+| Sesi login | kedaluwarsa / 7 hari setelah dicabut | dihapus |
+| Tautan email | kedaluwarsa / 1 hari setelah dipakai | dihapus |
+| Isi notifikasi DOKU | 180 hari | dihapus, nomor invoice tetap |
+| Detail audit log (`meta`) | 365 hari | dikosongkan, catatan aksinya tetap |
+
+Order lunas & refund tidak disentuh (pembukuan/pajak).
+
 ### Enkripsi data
 
 Kolom berikut dienkripsi AES-256-GCM sebelum masuk database (kunci: `DATA_ENCRYPTION_KEY`):
