@@ -42,6 +42,15 @@ export class CatalogService {
     return products.map(({ modules, ...p }) => ({ ...p, ...this.stats(modules), startingPrice: this.startingPrice(p) }));
   }
 
+  /** Produk lain yang ditampilkan di katalog (bukan kelas), sesuai urutan admin. */
+  otherProducts() {
+    return this.prisma.otherProduct.findMany({
+      where: { isActive: true },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+      select: { id: true, title: true, description: true, price: true, compareAtPrice: true, startsFrom: true, icon: true, href: true },
+    });
+  }
+
   /** Paket bundel aktif yang semua isinya bisa dibeli: isi, harga, dan nilai satuannya (worth). */
   async bundles() {
     const rows = await this.prisma.bundle.findMany({
