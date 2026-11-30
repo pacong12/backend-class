@@ -7,6 +7,8 @@ import { AdminLibraryController } from './admin-library.controller.js';
 import { AdminLibraryService } from './admin-library.service.js';
 import { AdminMediaController } from './admin-media.controller.js';
 import { AdminMediaService } from './admin-media.service.js';
+import { AdminOtherProductsController } from './admin-other-products.controller.js';
+import { AdminOtherProductsService } from './admin-other-products.service.js';
 import { AdminProductsController } from './admin-products.controller.js';
 import { AdminProductsService } from './admin-products.service.js';
 import { AdminStatsController } from './admin-stats.controller.js';
@@ -20,6 +22,7 @@ import { MediaCleanupService } from './media-cleanup.service.js';
 @Module({
   controllers: [
     AdminProductsController,
+    AdminOtherProductsController,
     AdminCurriculumController,
     AdminMediaController,
     AdminLibraryController,
@@ -31,6 +34,7 @@ import { MediaCleanupService } from './media-cleanup.service.js';
     AuditService,
     AdminWriter,
     AdminProductsService,
+    AdminOtherProductsService,
     AdminCurriculumService,
     AdminMediaService,
     AdminLibraryService,

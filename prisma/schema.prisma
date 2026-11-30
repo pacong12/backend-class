@@ -191,6 +191,29 @@ model ProductPlan {
   @@unique([productId, code])
 }
 
+/// Produk di luar sistem kelas (paket SFX, template, jasa, …): hanya kartu di katalog, dibeli lewat `href`
+model OtherProduct {
+  id             String   @id @default(uuid())
+  title          String
+  description    String
+  price          Int
+  /// Harga coret opsional
+  compareAtPrice Int?
+  /// Tampilkan "mulai" di depan harga
+  startsFrom     Boolean  @default(false)
+  /// Ikon kartu; daftar nilainya di OTHER_PRODUCT_ICONS
+  icon           String   @default("package")
+  /// Tautan beli; kosong = "Segera hadir"
+  href           String?
+  isActive       Boolean  @default(false)
+  /// Urutan tampil (kecil = lebih dulu)
+  position       Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([position])
+}
+
 /// Paket bundel promo: beberapa kelas (masing-masing dengan paketnya) dijual sekali bayar, harga tetap
 model Bundle {
   id             String   @id @default(uuid())
