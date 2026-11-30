@@ -25,8 +25,26 @@ const newOrderNo = () => {
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
 /** Line item DOKU: total harus sama dengan nominal tagihan (diskon dilebur ke satu baris). */
-export const lineItemsFor = (title: string, plan: { name: string; price: number }, discount: number, total: number) =>
-  discount ? [{ name: `${title} ${plan.name} setelah diskon`, price: total, quantity: 1 }] : [{ name: `${title} ${plan.name}`, price: plan.price, quantity: 1 }];
+/**
+ * Baris tagihan untuk DOKU: jumlahnya harus sama dengan total. `price` = harga paket yang ditagihkan
+ * (= OrderItem.unitPrice).
+ */
+export const lineItemsFor = (title: string, plan: { name: string }, price: number, discount: number, total: number) =>
+  discount ? [{ name: `${title} ${plan.name} setelah diskon`, price: total, quantity: 1 }] : [{ name: `${title} ${plan.name}`, price, quantity: 1 }];
+
+/**
+ * Harga bundel dibagi ke tiap kelas sebanding harga paket satuannya (untuk OrderItem.unitPrice,
+ * invoice & refund). Sisa pembulatan masuk ke item terakhir, jadi jumlahnya selalu tepat.
+ */
+export function splitPrice<P extends { price: number }>(plans: P[], total: number) {
+  const worth = plans.reduce((t, p) => t + p.price, 0) || 1;
+  let left = total;
+  return plans.map((plan, i) => {
+    const unitPrice = i === plans.length - 1 ? left : Math.floor((total * plan.price) / worth);
+    left -= unitPrice;
+    return { plan, unitPrice };
+  });
+}
 
 /** Instruksi bayar untuk frontend. Saat ini selalu REDIRECT ke halaman DOKU (langsung ke metode yang dipilih). */
 export function paymentInstruction(p: { method: string | null; payUrl: string | null; expiresAt: Date | null }) {
@@ -60,13 +78,70 @@ export class OrdersService {
     return { product, plan, coupon, subtotal, discount, total: subtotal - discount };
   }
 
+  /**
+   * Paket bundel: harga tetap untuk beberapa kelas sekaligus. Hanya kupon umum (tanpa produk) yang
+   * berlaku. Semua paket di dalamnya harus aktif dan kelasnya terbit.
+   */
+  async quoteBundle(dto: { bundleSlug: string; couponCode?: string }) {
+    const bundle = await this.prisma.bundle.findUnique({
+      where: { slug: dto.bundleSlug },
+      include: { items: { include: { plan: { include: { product: { select: { id: true, slug: true, title: true, isPublished: true } } } } } } },
+    });
+    if (!bundle || !bundle.isActive || !bundle.items.length || bundle.items.some((i) => !i.plan.isActive || !i.plan.product.isPublished)) {
+      throw new NotFoundException('Paket bundel tidak tersedia.');
+    }
+    const plans = bundle.items.map((i) => i.plan).sort((a, b) => a.product.title.localeCompare(b.product.title));
+    const subtotal = bundle.price;
+    const coupon = dto.couponCode ? await this.validCoupon(dto.couponCode, null) : null;
+    const discount = coupon ? Math.min(subtotal, coupon.type === 'PERCENT' ? Math.floor((subtotal * coupon.value) / 100) : coupon.value) : 0;
+    return { bundle, plans, coupon, subtotal, discount, total: subtotal - discount };
+  }
+
+  /** Kelas di bundel yang sudah dimiliki email ini dengan tier setara/lebih tinggi */
+  private async ownedInBundle(plans: { productId: string; tier: number }[], email: string) {
+    const rows = await this.prisma.enrollment.findMany({
+      where: {
+        user: { email: email.trim().toLowerCase() }, status: 'ACTIVE', productId: { in: plans.map((p) => p.productId) },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      select: { productId: true, tier: true },
+    });
+    return new Set(plans.filter((p) => rows.some((r) => r.productId === p.productId && r.tier >= p.tier)).map((p) => p.productId));
+  }
+
   /** Versi publik dari quote(): hanya data yang boleh dilihat calon pembeli. */
-  async publicQuote(dto: { productSlug: string; planCode: string; couponCode?: string }) {
-    const q = await this.quote(dto);
+  async publicQuote(dto: { productSlug?: string; planCode?: string; bundleSlug?: string; couponCode?: string }, buyerEmail?: string) {
+    if (dto.bundleSlug) {
+      const b = await this.quoteBundle({ bundleSlug: dto.bundleSlug, couponCode: dto.couponCode });
+      const owned = buyerEmail ? await this.ownedInBundle(b.plans, buyerEmail) : new Set<string>();
+      return {
+        product: null,
+        plan: null,
+        bundle: {
+          slug: b.bundle.slug,
+          title: b.bundle.title,
+          items: b.plans.map((p) => ({
+            product: { slug: p.product.slug, title: p.product.title },
+            plan: { code: p.code, name: p.name, tier: p.tier, price: p.price },
+            /** Pembeli yang login sudah punya kelas ini (tier setara/lebih tinggi) */
+            owned: owned.has(p.productId),
+          })),
+        },
+        coupon: b.coupon ? { code: b.coupon.code, type: b.coupon.type, value: b.coupon.value } : null,
+        price: b.bundle.price,
+        subtotal: b.subtotal,
+        discount: b.discount,
+        total: b.total,
+        currency: 'IDR',
+      };
+    }
+    const q = await this.quote(dto as { productSlug: string; planCode: string; couponCode?: string });
     return {
+      bundle: null,
       product: { slug: q.product.slug, title: q.product.title },
       plan: { code: q.plan.code, name: q.plan.name, tier: q.plan.tier },
       coupon: q.coupon ? { code: q.coupon.code, type: q.coupon.type, value: q.coupon.value } : null,
+      price: q.plan.price,
       subtotal: q.subtotal,
       discount: q.discount,
       total: q.total,
@@ -78,6 +153,20 @@ export class OrdersService {
   async checkout(dto: CheckoutDto) {
     const email = dto.buyerEmail.trim().toLowerCase();
     const method = this.assertMethod(dto.paymentMethod);
+
+    if (dto.bundleSlug) {
+      const b = await this.quoteBundle({ bundleSlug: dto.bundleSlug, couponCode: dto.couponCode });
+      const owned = await this.ownedInBundle(b.plans, email);
+      if (owned.size === b.plans.length) throw new ConflictException('Email ini sudah punya semua kelas di bundel ini.');
+      return this.placeOrder(dto, email, method, {
+        subtotal: b.subtotal, discount: b.discount, total: b.total, couponId: b.coupon?.id, bundleId: b.bundle.id,
+        items: splitPrice(b.plans, b.subtotal).map(({ plan, unitPrice }) => ({
+          productId: plan.productId, planId: plan.id, planCode: plan.code, tier: plan.tier, unitPrice,
+        })),
+        lineItems: lineItemsFor('Bundel', { name: b.bundle.title }, b.subtotal, b.discount, b.total),
+      });
+    }
+
     const { product, plan, coupon, subtotal, discount, total } = await this.quote(dto);
 
     // Sudah punya akses dengan tier setara/lebih tinggi → jangan ditagih lagi
@@ -86,6 +175,25 @@ export class OrdersService {
     });
     if (existing) throw new ConflictException('Email ini sudah punya akses ke paket tersebut.');
 
+    return this.placeOrder(dto, email, method, {
+      subtotal, discount, total, couponId: coupon?.id,
+      items: [{ productId: product.id, planId: plan.id, planCode: plan.code, tier: plan.tier, unitPrice: subtotal }],
+      lineItems: lineItemsFor(product.title, plan, subtotal, discount, total),
+    });
+  }
+
+  /** Buat order + mulai pembayaran (DOKU), atau langsung penuhi bila total 0. */
+  private async placeOrder(
+    dto: CheckoutDto,
+    email: string,
+    method: string | undefined,
+    o: {
+      subtotal: number; discount: number; total: number; couponId?: string; bundleId?: string;
+      items: { productId: string; planId: string; planCode: string; tier: number; unitPrice: number }[];
+      lineItems: { name: string; price: number; quantity: number }[];
+    },
+  ) {
+    const { subtotal, discount, total } = o;
     const orderNo = newOrderNo();
     const expiresAt = new Date(Date.now() + DUE_MINUTES * 60_000);
     // Rahasia halaman bayar: membuka instruksi bayar / ganti metode tanpa login (hanya hash yang disimpan)
@@ -95,8 +203,8 @@ export class OrdersService {
     const order = await this.prisma.order.create({
       data: {
         orderNo, userId: user?.id, buyerEmail: email, buyerName: dto.buyerName.trim(), buyerPhone: encryptField(dto.buyerPhone),
-        subtotal, discount, total, couponId: coupon?.id, expiresAt, viewTokenHash: sha256(viewToken),
-        items: { create: { productId: product.id, planId: plan.id, planCode: plan.code, tier: plan.tier, unitPrice: plan.price } },
+        subtotal, discount, total, couponId: o.couponId, bundleId: o.bundleId, expiresAt, viewTokenHash: sha256(viewToken),
+        items: { create: o.items },
         payments: { create: { invoiceNo: orderNo, amount: total, expiresAt, method } },
       },
       include: { payments: true },
@@ -111,7 +219,7 @@ export class OrdersService {
 
     try {
       const paid = await this.startDokuPayment(
-        { ...order, phone: dto.buyerPhone ?? null, lineItems: lineItemsFor(product.title, plan, discount, total) },
+        { ...order, phone: dto.buyerPhone ?? null, lineItems: o.lineItems },
         { ...payment, method: method ?? null },
         DUE_MINUTES,
       );
@@ -162,7 +270,7 @@ export class OrdersService {
     return base.startsWith('https://') ? `${base.replace(/\/$/, '')}/api/payments/doku/notify` : undefined;
   }
 
-  private async validCoupon(code: string, productId: string) {
+  private async validCoupon(code: string, productId: string | null) {
     const c = await this.prisma.coupon.findUnique({ where: { code: code.trim().toUpperCase() } });
     const now = new Date();
     if (

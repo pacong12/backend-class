@@ -1,9 +1,9 @@
-import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, type AuthUser } from '../common/decorators.js';
 import type { Request, Response } from 'express';
-import { ChangePasswordDto, DeleteAccountDto, ForgotPasswordDto, RegisterDto, VerifyEmailDto, LoginDto, RefreshDto, SetPasswordDto, UpdateProfileDto } from './auth.dto.js';
+import { ChangePasswordDto, DeleteAccountDto, ForgotPasswordDto, VerifyEmailDto, LoginDto, RefreshDto, SetPasswordDto, UpdateProfileDto } from './auth.dto.js';
 import { PrivacyService } from '../privacy/privacy.service.js';
 import { AccountService } from './account.service.js';
 import { AuthService } from './auth.service.js';
@@ -31,16 +31,14 @@ export class AuthController {
   ) {}
 
   /**
-   * Daftar akun baru → 202. Respons sama walau email sudah terdaftar (tidak membocorkan email terdaftar).
-   * Setelah itu langsung login dengan email & password yang sama; email verifikasi dikirim terpisah.
+   * Pendaftaran mandiri ditutup: akun dibuat otomatis saat checkout (pembelian pertama), lalu tautan
+   * atur password dikirim lewat email. Rute tetap ada supaya klien lama mendapat pesan yang jelas.
    */
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  @HttpCode(202)
   @Post('register')
-  async register(@Body() dto: RegisterDto) {
-    await this.registration.register(dto);
-    return { message: 'Bila email ini belum terdaftar, akun dibuat dan email verifikasi dikirim. Silakan masuk.' };
+  register() {
+    throw new ForbiddenException('Pendaftaran hanya lewat pembelian kelas. Akunmu dibuat otomatis saat checkout.');
   }
 
   /** Verifikasi email lewat token dari tautan email (sekali pakai, berlaku 24 jam) */

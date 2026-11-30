@@ -27,7 +27,8 @@ function setup(env: Record<string, string> = {}) {
   };
   const prisma = {
     product: { findUnique: vi.fn().mockResolvedValue(product) },
-    enrollment: { findFirst: vi.fn().mockResolvedValue(null) },
+    enrollment: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
+    bundle: { findUnique: vi.fn() },
     coupon: { findUnique: vi.fn() },
     user: { findUnique: vi.fn().mockResolvedValue(null) },
     order: {
@@ -70,7 +71,8 @@ describe('OrdersService.checkout', () => {
     const s = setup();
     s.prisma.enrollment.findFirst.mockResolvedValue({ id: 'e1' });
     await expect(s.service.checkout(dto)).rejects.toBeInstanceOf(ConflictException);
-    expect(s.prisma.enrollment.findFirst.mock.calls[0][0].where).toMatchObject({ productId: 'p1', user: { email: 'budi@contoh.com' }, tier: { gte: 1 } });
+    const wheres = s.prisma.enrollment.findFirst.mock.calls.map((c: any) => c[0].where);
+    expect(wheres).toContainEqual(expect.objectContaining({ productId: 'p1', user: { email: 'budi@contoh.com' }, tier: { gte: 1 } }));
     expect(s.prisma.order.create).not.toHaveBeenCalled();
   });
 
@@ -82,7 +84,7 @@ describe('OrdersService.checkout', () => {
     expect(data).toMatchObject({ buyerEmail: 'budi@contoh.com', buyerName: 'Budi', subtotal: 150000, discount: 0, total: 150000 });
     expect(data.orderNo).toMatch(/^INV\d{8}[0-9A-F]{10}$/); // tanpa simbol, 21 karakter
     expect(data.orderNo.length).toBeLessThanOrEqual(30); // batas invoice_number bila kartu kredit aktif
-    expect(data.items.create).toMatchObject({ planId: 'plan-1', planCode: 'standar', tier: 1, unitPrice: 150000 });
+    expect(data.items.create[0]).toMatchObject({ planId: 'plan-1', planCode: 'standar', tier: 1, unitPrice: 150000 });
     expect(data.payments.create).toMatchObject({ invoiceNo: data.orderNo, amount: 150000 });
 
     expect(res).toMatchObject({ orderNo: data.orderNo, status: 'PENDING', total: 150000, payUrl: 'https://pay.test/x', payment: { type: 'REDIRECT', url: 'https://pay.test/x' } });
@@ -562,11 +564,40 @@ describe('OrdersService.publicQuote', () => {
       product: { slug: 'kelas', title: 'Kelas AI' },
       plan: { code: 'standar', name: 'Standar', tier: 1 },
       coupon: { code: 'HEMAT', type: 'PERCENT', value: 20 },
+      bundle: null, price: 150000,
       subtotal: 150000, discount: 30000, total: 120000, currency: 'IDR',
     });
 
     await s.service.checkout({ ...dto, couponCode: 'hemat' });
     expect(s.prisma.order.create.mock.calls[0][0].data).toMatchObject({ subtotal: q.subtotal, discount: q.discount, total: q.total });
+  });
+
+  it('bundel: harga tetap, satu item per kelas, harga dibagi sebanding & jumlahnya tepat', async () => {
+    const s = setup();
+    const p = (id: string, productId: string, title: string, price: number) => ({ id, productId, code: 'pro', name: 'Pro', tier: 2, price, isActive: true, product: { id: productId, slug: id, title, isPublished: true } });
+    s.prisma.bundle.findUnique.mockResolvedValue({ id: 'b1', slug: 'hemat', title: 'Paket Hemat', price: 349000, isActive: true, items: [{ plan: p('a', 'pa', 'A', 299000) }, { plan: p('b', 'pb', 'B', 199000) }] });
+    s.prisma.enrollment.findMany.mockResolvedValue([]);
+    await s.service.checkout({ ...dto, productSlug: undefined as any, planCode: undefined as any, bundleSlug: 'hemat' });
+    const data = s.prisma.order.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ subtotal: 349000, total: 349000, bundleId: 'b1' });
+    const items = data.items.create;
+    expect(items).toHaveLength(2);
+    expect(items.reduce((t: number, i: any) => t + i.unitPrice, 0)).toBe(349000);
+    expect(items[0]).toMatchObject({ productId: 'pa', tier: 2, unitPrice: Math.floor((349000 * 299000) / 498000) });
+  });
+
+  it('bundel: 409 bila semua kelas di dalamnya sudah dimiliki', async () => {
+    const s = setup();
+    const plan = { id: 'a', productId: 'pa', code: 'pro', name: 'Pro', tier: 2, price: 1, isActive: true, product: { id: 'pa', slug: 'a', title: 'A', isPublished: true } };
+    s.prisma.bundle.findUnique.mockResolvedValue({ id: 'b1', slug: 'x', title: 'X', price: 1, isActive: true, items: [{ plan }] });
+    s.prisma.enrollment.findMany.mockResolvedValue([{ productId: 'pa', tier: 2 }]);
+    await expect(s.service.checkout({ ...dto, bundleSlug: 'x' })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('bundel nonaktif tidak bisa dibeli', async () => {
+    const s = setup();
+    s.prisma.bundle.findUnique.mockResolvedValue({ id: 'b1', isActive: false, items: [] });
+    await expect(s.service.publicQuote({ bundleSlug: 'x' })).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('tanpa kupon: diskon 0', async () => {

@@ -1,4 +1,8 @@
-import { IsEmail, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
+import { IsEmail, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** Beli satu kelas (productSlug + planCode) atau satu paket bundel (bundleSlug). */
+const notBundle = (o: { bundleSlug?: string }) => !o.bundleSlug;
 
 export class RefundDto {
   @IsString() @MinLength(3) @MaxLength(500) reason: string;
@@ -7,14 +11,16 @@ export class RefundDto {
 }
 
 export class QuoteDto {
-  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) productSlug: string;
-  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) planCode: string;
+  @ValidateIf(notBundle) @Matches(SLUG) productSlug: string;
+  @ValidateIf(notBundle) @Matches(SLUG) planCode: string;
+  @IsOptional() @Matches(SLUG) bundleSlug?: string;
   @IsOptional() @IsString() @MaxLength(50) couponCode?: string;
 }
 
 export class CheckoutDto {
-  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) productSlug: string;
-  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) planCode: string;
+  @ValidateIf(notBundle) @Matches(SLUG) productSlug: string;
+  @ValidateIf(notBundle) @Matches(SLUG) planCode: string;
+  @IsOptional() @Matches(SLUG) bundleSlug?: string;
   @IsEmail() buyerEmail: string;
   @IsString() @MaxLength(120) buyerName: string;
   @IsOptional() @Matches(/^\+?[0-9]{8,15}$/) buyerPhone?: string;

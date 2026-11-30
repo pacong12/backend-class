@@ -12,6 +12,7 @@ const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 const ORDER_INCLUDE = {
   payments: { orderBy: { createdAt: 'asc' as const } },
   items: { include: { product: { select: { title: true } }, plan: { select: { name: true, price: true } } } },
+  bundle: { select: { title: true } },
 } satisfies Prisma.OrderInclude;
 type LoadedOrder = Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 /** Ganti metode hanya bila masih ada waktu yang wajar untuk membayar */
@@ -73,7 +74,9 @@ export class PaymentPageService {
         {
           orderNo: order.orderNo, buyerName: order.buyerName, buyerEmail: order.buyerEmail, total: order.total,
           phone: decryptField(order.buyerPhone) ?? null,
-          lineItems: lineItemsFor(item.product.title, item.plan, order.discount, order.total),
+          lineItems: order.bundle
+            ? lineItemsFor('Bundel', { name: order.bundle.title }, order.subtotal, order.discount, order.total)
+            : lineItemsFor(item.product.title, item.plan, item.unitPrice, order.discount, order.total),
         },
         payment,
         Math.floor(remaining / 60_000),

@@ -1,6 +1,6 @@
 import { PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsDate, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
 import { CouponType, OrderStatus } from '../generated/prisma/enums.js';
 import { PageQueryDto } from '../common/pagination.js';
 
@@ -27,6 +27,20 @@ export class CreateCouponDto {
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
 export class UpdateCouponDto extends PartialType(CreateCouponDto) {}
+
+/** Paket bundel: minimal 2 paket dari kelas yang berbeda, harga tetap. */
+export class CreateBundleDto {
+  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) @MaxLength(80) slug: string;
+  @IsString() @MaxLength(120) title: string;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(500) description?: string | null;
+  @IsInt() @Min(0) price: number;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() @Min(1) compareAtPrice?: number | null;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional() @IsInt() @Min(0) position?: number;
+  /** id ProductPlan; satu paket per kelas */
+  @IsArray() @ArrayMinSize(2) @ArrayMaxSize(20) @ArrayUnique() @IsUUID('all', { each: true }) planIds: string[];
+}
+export class UpdateBundleDto extends PartialType(CreateBundleDto) {}
 
 export class ListAuditQuery extends PageQueryDto {
   @IsOptional() @IsUUID() actorId?: string;

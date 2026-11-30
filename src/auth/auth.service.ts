@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
@@ -42,6 +42,11 @@ export class AuthService {
       throw new UnauthorizedException('Email atau password belum cocok.');
     }
     await this.loginThrottle.clear(key);
+    // Akun hanya untuk pembeli: member yang belum pernah membeli kelas apa pun tidak bisa masuk.
+    // Dicek setelah password cocok, jadi tidak membocorkan apa pun ke yang tidak tahu password-nya.
+    if (!(await this.hasClass(user))) {
+      throw new ForbiddenException('Akun ini belum punya kelas. Pilih kelas dulu: akun framix aktif setelah pembelian pertama.');
+    }
     await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     return this.issueTokens(user.id, user.role, meta);
   }
@@ -54,6 +59,8 @@ export class AuthService {
     if (!session || session.expiresAt < new Date() || !session.user.isActive) {
       throw new UnauthorizedException('Sesi sudah habis.');
     }
+    // Sesi lama milik akun tanpa kelas (mis. hasil daftar mandiri dulu) tidak bisa diperpanjang
+    if (!(await this.hasClass(session.user))) throw new UnauthorizedException('Sesi sudah habis.');
     if (!session.revokedAt) {
       // Rotasi: token lama dicabut (ditandai rotatedAt), token baru diterbitkan
       const now = new Date();
@@ -68,6 +75,11 @@ export class AuthService {
       throw new UnauthorizedException('Sesi sudah habis.');
     }
     return this.issueTokens(session.userId, session.user.role, meta);
+  }
+
+  /** Pernah punya minimal satu kelas (dibeli atau diberikan admin). Admin selalu boleh. */
+  private async hasClass(user: { id: string; role: string }) {
+    return user.role === 'SUPERADMIN' || (await this.prisma.enrollment.count({ where: { userId: user.id } })) > 0;
   }
 
   private withinRotationGrace(rotatedAt: Date | null, credentialsChangedAt: Date | null) {
