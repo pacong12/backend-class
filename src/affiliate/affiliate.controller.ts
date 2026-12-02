@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
+import { CurrentUser, Public, Roles, type AuthUser } from '../common/decorators.js';
 import { AffiliateOrdersQuery, CreatePayoutDto } from './affiliate.dto.js';
 import { AffiliateService } from './affiliate.service.js';
 
@@ -26,6 +27,20 @@ export class AffiliateController {
   @Get('me/payouts')
   payouts(@CurrentUser() user: AuthUser) {
     return this.affiliate.payouts(user.id);
+  }
+}
+
+@ApiTags('Referal')
+@Controller('referral')
+export class ReferralController {
+  constructor(private readonly affiliate: AffiliateService) {}
+
+  /** Info publik kode referal (?ref=KODE di tautan afiliasi); tanpa data pribadi afiliasi */
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Get(':code')
+  referral(@Param('code') code: string) {
+    return this.affiliate.referral(code);
   }
 }
 

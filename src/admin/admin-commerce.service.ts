@@ -21,6 +21,7 @@ export class AdminCommerceService {
     const where: Prisma.OrderWhereInput = {
       ...(q.status ? { status: q.status } : {}),
       ...(q.productId ? { items: { some: { productId: q.productId } } } : {}),
+      ...(q.affiliateUserId ? { affiliateUserId: q.affiliateUserId } : {}),
       ...(q.from || q.to ? { createdAt: { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lte: q.to } : {}) } } : {}),
       ...(q.search
         ? {
@@ -37,6 +38,7 @@ export class AdminCommerceService {
         where, orderBy: { createdAt: 'desc' }, skip: p.skip, take: p.take,
         select: {
           id: true, orderNo: true, buyerEmail: true, buyerName: true, total: true, discount: true, status: true, createdAt: true, paidAt: true,
+          affiliateCommission: true, affiliate: { select: { id: true, name: true, email: true } },
           items: { select: { planCode: true, product: { select: { title: true } } } },
         },
       }),
@@ -55,6 +57,7 @@ export class AdminCommerceService {
         enrollments: { select: { id: true, status: true, planCode: true, tier: true } },
         coupon: { select: { code: true, type: true, value: true } },
         user: { select: { id: true, email: true, name: true } },
+        affiliate: { select: { id: true, name: true, email: true } },
         refund: { select: { amount: true, reason: true, createdAt: true, actor: { select: { email: true, name: true } } } },
       },
     });
