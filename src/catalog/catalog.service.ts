@@ -51,19 +51,38 @@ export class CatalogService {
     });
   }
 
-  /** Paket bundel aktif yang semua isinya bisa dibeli: isi, harga, dan nilai satuannya (worth). */
+  /** Daftar paket bundel aktif untuk katalog. */
   async bundles() {
+    return this.findBundles({ isActive: true });
+  }
+
+  /** Detail satu paket bundel untuk halaman jualannya (mis. "Paket Pelajar"); 404 bila tidak aktif/tidak bisa dibeli. */
+  async bundle(slug: string) {
+    const [b] = await this.findBundles({ slug, isActive: true });
+    if (!b) throw new NotFoundException('Paket bundel tidak ditemukan.');
+    return b;
+  }
+
+  /** Bundel yang semua isinya bisa dibeli: isi, harga, dan nilai satuannya (worth). */
+  private async findBundles(where: { isActive: true; slug?: string }) {
     const rows = await this.prisma.bundle.findMany({
-      where: { isActive: true },
+      where,
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
       select: {
-        slug: true, title: true, description: true, price: true, compareAtPrice: true,
+        slug: true, title: true, description: true, price: true, compareAtPrice: true, coverUrl: true,
         items: {
           select: {
             plan: {
               select: {
                 code: true, name: true, tier: true, price: true, isActive: true,
-                product: { select: { slug: true, title: true, coverUrl: true, isPublished: true } },
+                product: {
+                  select: {
+                    slug: true, title: true, coverUrl: true, isPublished: true,
+                    // Ringkasan tiap kelas: deskripsi pendek, jumlah modul/lesson, durasi
+                    description: true,
+                    modules: { where: { isPublished: true }, select: { lessons: { ...PUBLISHED_LESSONS, select: LESSON_DURATION_SELECT } } },
+                  },
+                },
               },
             },
           },
@@ -74,7 +93,7 @@ export class CatalogService {
       .filter((b) => b.items.length && b.items.every((i) => i.plan.isActive && i.plan.product.isPublished))
       .map(({ items, ...b }) => ({
         ...b,
-        items: items.map(({ plan: { isActive: _a, product: { isPublished: _p, ...product }, ...plan } }) => ({ product, plan })),
+        items: items.map(({ plan: { isActive: _a, product: { isPublished: _p, ...product }, ...plan } }) => ({ product: this.bundleProduct(product), plan })),
         worth: items.reduce((t, i) => t + i.plan.price, 0),
       }));
   }
@@ -113,6 +132,12 @@ export class CatalogService {
         }))),
       }))),
     };
+  }
+
+  /** Kelas di dalam bundel: deskripsi dipendekkan + jumlah modul/lesson & durasi */
+  private bundleProduct({ modules, description, ...product }: { slug: string; title: string; coverUrl: string | null; description: string | null; modules: { lessons: Parameters<typeof lessonDuration>[0][] }[] }) {
+    const short = description && description.length > 280 ? `${description.slice(0, 277).trimEnd()}…` : description;
+    return { ...product, description: short, ...this.stats(modules) };
   }
 
   private stats(modules: { lessons: Parameters<typeof lessonDuration>[0][] }[]) {

@@ -76,6 +76,12 @@ enum TokenPurpose {
   EMAIL_VERIFICATION
 }
 
+/// ANY = kupon biasa; UPGRADE = hanya berlaku saat upgrade paket (ada potongan upgrade)
+enum CouponScope {
+  ANY
+  UPGRADE
+}
+
 enum CouponType {
   PERCENT
   FIXED
@@ -108,7 +114,7 @@ model User {
   refundsProcessed  Refund[]
   brandProfiles     BrandProfile[]
   promptFavorites   PromptFavorite[]
-  affiliateCoupons Coupon[] @relation("CouponAffiliate")
+  affiliateCoupons  Coupon[]            @relation("CouponAffiliate")
 }
 
 model Session {
@@ -225,14 +231,18 @@ model Bundle {
   price          Int
   /// Harga coret opsional; kosong = halaman jualan memakai jumlah harga paket satuannya
   compareAtPrice Int?
+  /// Sampul halaman jualan; kosong = frontend menyusun dari sampul kelas di dalamnya
+  coverUrl       String?
   isActive       Boolean  @default(false)
   /// Urutan tampil (kecil = lebih dulu)
   position       Int      @default(0)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  items  BundleItem[]
-  orders Order[]
+  items          BundleItem[]
+  orders         Order[]
+  /// Kupon upgrade yang khusus untuk pembeli bundel ini
+  upgradeCoupons Coupon[]     @relation("CouponRequiresBundle")
 
   @@index([position])
 }
@@ -569,22 +579,27 @@ model ChecklistProgress {
 
 // ───────────── Pembayaran (DOKU) ─────────────
 model Coupon {
-  id         String     @id @default(uuid())
-  code       String     @unique
-  affiliateName String?
-  affiliateUserId String?
-  commissionPercent Int @default(10)
-  type       CouponType
-  value      Int
-  maxUses    Int?
-  productId  String?
-  validFrom  DateTime?
-  validUntil DateTime?
-  isActive   Boolean    @default(true)
+  id                String      @id @default(uuid())
+  code              String      @unique
+  affiliateName     String?
+  affiliateUserId   String?
+  commissionPercent Int         @default(10)
+  type              CouponType
+  value             Int
+  maxUses           Int?
+  productId         String?
+  validFrom         DateTime?
+  validUntil        DateTime?
+  isActive          Boolean     @default(true)
+  appliesTo         CouponScope @default(ANY)
+  /// Kupon upgrade khusus pemilik kelas yang didapat dari bundel ini (hanya untuk appliesTo UPGRADE)
+  requiresBundleId  String?
 
-  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
-  affiliate User? @relation("CouponAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
-  orders  Order[]
+  product        Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  requiresBundle Bundle?  @relation("CouponRequiresBundle", fields: [requiresBundleId], references: [id], onDelete: Restrict)
+  affiliate      User?    @relation("CouponAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
+  orders         Order[]
+
   @@index([affiliateUserId])
 }
 
