@@ -18,6 +18,7 @@ import { AdminUsersService } from './admin-users.service.js';
 import { AdminWriter } from './admin-writer.service.js';
 import { AuditService } from './audit.service.js';
 import { MediaCleanupService } from './media-cleanup.service.js';
+import { AffiliateController } from '../affiliate/affiliate.controller.js';
 
 @Module({
   controllers: [
@@ -29,6 +30,7 @@ import { MediaCleanupService } from './media-cleanup.service.js';
     AdminUsersController,
     AdminCommerceController,
     AdminStatsController,
+    AffiliateController,
   ],
   providers: [
     AuditService,

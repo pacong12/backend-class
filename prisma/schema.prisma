@@ -15,6 +15,7 @@ datasource db {
 // ───────────── Enums ─────────────
 enum Role {
   USER
+  AFFILIATE
   SUPERADMIN
 }
 
@@ -107,6 +108,7 @@ model User {
   refundsProcessed  Refund[]
   brandProfiles     BrandProfile[]
   promptFavorites   PromptFavorite[]
+  affiliateCoupons Coupon[] @relation("CouponAffiliate")
 }
 
 model Session {
@@ -570,6 +572,8 @@ model Coupon {
   id         String     @id @default(uuid())
   code       String     @unique
   affiliateName String?
+  affiliateUserId String?
+  commissionPercent Int @default(10)
   type       CouponType
   value      Int
   maxUses    Int?
@@ -579,7 +583,9 @@ model Coupon {
   isActive   Boolean    @default(true)
 
   product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  affiliate User? @relation("CouponAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
   orders  Order[]
+  @@index([affiliateUserId])
 }
 
 model Order {

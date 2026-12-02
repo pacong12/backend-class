@@ -92,6 +92,7 @@ export class AdminCommerceService {
   async createCoupon(actor: AuthUser, dto: D.CreateCouponDto) {
     assertCouponValue(dto.type, dto.value);
     assertWindow(dto.validFrom, dto.validUntil);
+    await this.assertAffiliate(dto.affiliateUserId);
     return this.writer.save(actor, 'coupon.create', 'Coupon', () => this.prisma.coupon.create({ data: dto }), { code: dto.code });
   }
 
@@ -101,7 +102,14 @@ export class AdminCommerceService {
     if (!current) throw new NotFoundException('Kupon tidak ditemukan.');
     assertCouponValue(dto.type ?? current.type, dto.value ?? current.value);
     assertWindow(dto.validFrom !== undefined ? dto.validFrom : current.validFrom, dto.validUntil !== undefined ? dto.validUntil : current.validUntil);
+    await this.assertAffiliate(dto.affiliateUserId);
     return this.writer.save(actor, 'coupon.update', 'Coupon', () => this.prisma.coupon.update({ where: { id }, data: dto }), { changes: dto });
+  }
+
+  private async assertAffiliate(userId?: string | null) {
+    if (!userId) return;
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    if (!user || user.role !== 'AFFILIATE') throw new BadRequestException('Akun yang dipilih harus memiliki peran Affiliate.');
   }
 
   /** Kupon yang sudah pernah dipakai tidak dihapus (riwayat order tetap utuh); nonaktifkan saja. */
