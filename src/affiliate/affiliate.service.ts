@@ -98,6 +98,19 @@ export class AffiliateService {
     });
   }
 
+  /** Info publik kode referal: hanya kupon afiliasi yang aktif dan dalam masa berlaku. */
+  async referral(code: string) {
+    const now = new Date();
+    const c = await this.prisma.coupon.findUnique({
+      where: { code: code.trim().toUpperCase() },
+      select: { code: true, type: true, value: true, appliesTo: true, productId: true, affiliateName: true, affiliateUserId: true, isActive: true, validFrom: true, validUntil: true },
+    });
+    if (!c || !c.isActive || !c.affiliateUserId || (c.validFrom && c.validFrom > now) || (c.validUntil && c.validUntil < now)) {
+      throw new NotFoundException('Kode referal tidak ditemukan.');
+    }
+    return { code: c.code, type: c.type, value: c.value, appliesTo: c.appliesTo, productId: c.productId, affiliateName: c.affiliateName };
+  }
+
   // ───────── Admin ─────────
   /** Semua akun afiliasi dengan saldo komisinya (dibayar & belum). */
   async affiliates() {

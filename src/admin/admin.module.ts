@@ -18,7 +18,7 @@ import { AdminUsersService } from './admin-users.service.js';
 import { AdminWriter } from './admin-writer.service.js';
 import { AuditService } from './audit.service.js';
 import { MediaCleanupService } from './media-cleanup.service.js';
-import { AdminAffiliateController, AffiliateController } from '../affiliate/affiliate.controller.js';
+import { AdminAffiliateController, AffiliateController, ReferralController } from '../affiliate/affiliate.controller.js';
 import { AffiliateService } from '../affiliate/affiliate.service.js';
 
 @Module({
@@ -32,6 +32,7 @@ import { AffiliateService } from '../affiliate/affiliate.service.js';
     AdminCommerceController,
     AdminStatsController,
     AffiliateController,
+    ReferralController,
     AdminAffiliateController,
   ],
   providers: [
