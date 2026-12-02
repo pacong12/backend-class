@@ -108,7 +108,7 @@ model User {
   refundsProcessed  Refund[]
   brandProfiles     BrandProfile[]
   promptFavorites   PromptFavorite[]
-  affiliateCoupons Coupon[] @relation("CouponAffiliate")
+  affiliateCoupons  Coupon[]            @relation("CouponAffiliate")
 }
 
 model Session {
@@ -225,6 +225,8 @@ model Bundle {
   price          Int
   /// Harga coret opsional; kosong = halaman jualan memakai jumlah harga paket satuannya
   compareAtPrice Int?
+  /// Sampul halaman jualan; kosong = frontend menyusun dari sampul kelas di dalamnya
+  coverUrl       String?
   isActive       Boolean  @default(false)
   /// Urutan tampil (kecil = lebih dulu)
   position       Int      @default(0)
@@ -569,22 +571,23 @@ model ChecklistProgress {
 
 // ───────────── Pembayaran (DOKU) ─────────────
 model Coupon {
-  id         String     @id @default(uuid())
-  code       String     @unique
-  affiliateName String?
-  affiliateUserId String?
-  commissionPercent Int @default(10)
-  type       CouponType
-  value      Int
-  maxUses    Int?
-  productId  String?
-  validFrom  DateTime?
-  validUntil DateTime?
-  isActive   Boolean    @default(true)
+  id                String     @id @default(uuid())
+  code              String     @unique
+  affiliateName     String?
+  affiliateUserId   String?
+  commissionPercent Int        @default(10)
+  type              CouponType
+  value             Int
+  maxUses           Int?
+  productId         String?
+  validFrom         DateTime?
+  validUntil        DateTime?
+  isActive          Boolean    @default(true)
 
-  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
-  affiliate User? @relation("CouponAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
-  orders  Order[]
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  affiliate User?    @relation("CouponAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
+  orders    Order[]
+
   @@index([affiliateUserId])
 }
 

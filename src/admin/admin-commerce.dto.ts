@@ -1,6 +1,6 @@
 import { PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, Max, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, Max, ValidateIf, IsUrl } from 'class-validator';
 import { CouponType, OrderStatus } from '../generated/prisma/enums.js';
 import { PageQueryDto } from '../common/pagination.js';
 
@@ -39,6 +39,8 @@ export class CreateBundleDto {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(500) description?: string | null;
   @IsInt() @Min(0) price: number;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() @Min(1) compareAtPrice?: number | null;
+  /** Sampul halaman jualan bundel; null = disusun frontend dari sampul kelas */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl() @MaxLength(500) coverUrl?: string | null;
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsInt() @Min(0) position?: number;
   /** id ProductPlan; satu paket per kelas */

@@ -1,4 +1,4 @@
-import { cleanup, createCourse, createTestApp, createUser, dokuNotify, email, PASSWORD, slug, type TestApp } from './support/app.js';
+import { cleanup, createCourse, createTestApp, createUser, dokuNotify, email, PASSWORD, slug, TAG, type TestApp } from './support/app.js';
 
 let t: TestApp;
 let a: Awaited<ReturnType<typeof createCourse>>;
@@ -40,6 +40,9 @@ describe('Paket bundel ("Paket Pelajar")', () => {
     const detail = (await t.http().get(`/api/catalog/bundles/${slug('pelajar')}`).expect(200)).body;
     expect(detail).toMatchObject({ title: 'Paket Pelajar', price: 199_000, worth: 100_000 + 250_000 });
     expect(detail.items).toHaveLength(2);
+    expect(detail.coverUrl).toBeNull();
+    // Ringkasan tiap kelas: lesson draf tidak dihitung
+    expect(detail.items[0].product).toMatchObject({ moduleCount: 2, lessonCount: 4, totalDurationSec: expect.any(Number), description: null });
     await t.http().get(`/api/catalog/bundles/${slug('draf')}`).expect(404);
   });
 
@@ -56,6 +59,33 @@ describe('Paket bundel ("Paket Pelajar")', () => {
     expect(await access('siswa', b.product.id)).toEqual({ status: 'ACTIVE', planCode: 'pro', tier: 2 });
     // Sudah punya semua isi bundel → tidak ditagih lagi
     await t.http().post('/api/checkout').send({ bundleSlug: slug('pelajar'), buyerEmail: email('siswa'), buyerName: 'Siswa' }).expect(409);
+  });
+
+  it('upgrade kelas yang didapat dari bundel: potongan = bagian harga bundel yang dibayar', async () => {
+    const share = (await t.prisma.orderItem.findFirstOrThrow({
+      where: { productId: a.product.id, order: { buyerEmail: email('siswa'), status: 'PAID', bundleId: { not: null } } },
+    })).unitPrice;
+    expect(share).toBeLessThan(100_000); // lebih murah dari harga daftar Dasar
+    const order = (await t.http().post('/api/checkout')
+      .send({ productSlug: slug('bundel-a'), planCode: 'pro', buyerEmail: email('siswa'), buyerName: 'Siswa' }).expect(201)).body;
+    expect(order.total).toBe(250_000 - share);
+  });
+
+  it('dashboard afiliasi: order bundel tercatat sebagai BUNDLE', async () => {
+    const kreator = await createUser(t, 'kreator');
+    await t.prisma.user.update({ where: { id: kreator.id }, data: { role: 'AFFILIATE' } });
+    const code = `${TAG.toUpperCase()}AFF`;
+    await t.http().post('/api/admin/coupons').set(admin)
+      .send({ code, type: 'PERCENT', value: 10, affiliateName: 'Kreator', affiliateUserId: kreator.id, commissionPercent: 20 }).expect(201);
+    const order = (await t.http().post('/api/checkout')
+      .send({ bundleSlug: slug('pelajar'), buyerEmail: email('pembeli-aff'), buyerName: 'P', couponCode: code }).expect(201)).body;
+    expect(order.total).toBe(179_100);
+    await notify(order.orderNo, 179_100).expect(200);
+
+    const token = (await t.http().post('/api/auth/login').send({ email: kreator.email, password: PASSWORD }).expect(200)).body.accessToken;
+    const me = (await t.http().get('/api/affiliate/me').set({ Authorization: `Bearer ${token}` }).expect(200)).body;
+    expect(me.coupons[0]).toMatchObject({ code, paidCount: 1, paidRevenue: 179_100, commissionDue: 35_820 });
+    expect(me.coupons[0].orders[0].item).toEqual({ kind: 'BUNDLE', title: 'Paket Pelajar' });
   });
 
   it('refund order bundel mencabut akses semua kelas di dalamnya', async () => {

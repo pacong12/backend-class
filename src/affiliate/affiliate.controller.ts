@@ -19,7 +19,11 @@ export class AffiliateController {
         id: true, code: true, affiliateName: true, commissionPercent: true, isActive: true,
         orders: {
           orderBy: { createdAt: 'desc' },
-          select: { orderNo: true, status: true, total: true, createdAt: true, paidAt: true },
+          select: {
+            orderNo: true, status: true, total: true, createdAt: true, paidAt: true,
+            bundle: { select: { title: true } },
+            items: { take: 1, select: { product: { select: { title: true } } } },
+          },
         },
       },
     });
@@ -29,7 +33,11 @@ export class AffiliateController {
         paidCount: orders.filter((o) => o.status === 'PAID').length,
         paidRevenue: orders.filter((o) => o.status === 'PAID').reduce((sum, o) => sum + o.total, 0),
         commissionDue: orders.filter((o) => o.status === 'PAID').reduce((sum, o) => sum + Math.floor(o.total * coupon.commissionPercent / 100), 0),
-        orders,
+        // Yang terjual: satu kelas atau satu paket bundel
+        orders: orders.map(({ bundle, items, ...o }) => ({
+          ...o,
+          item: bundle ? { kind: 'BUNDLE' as const, title: bundle.title } : { kind: 'COURSE' as const, title: items[0]?.product.title ?? null },
+        })),
       })),
     };
   }

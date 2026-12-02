@@ -80,18 +80,41 @@ export class OrdersService {
   }
 
   /**
-   * Upgrade cukup bayar selisih: pemilik paket tier lebih rendah yang masih aktif mendapat potongan
-   * sebesar harga paket yang dimilikinya sekarang (harga daftar saat ini, maksimal harga paket tujuan).
+   * Upgrade cukup bayar selisih: pemilik paket tier lebih rendah yang masih aktif mendapat potongan sebesar
+   * harga paket yang dimilikinya sekarang, tetapi tidak lebih dari yang benar-benar ia bayar untuk kelas ini
+   * (kelas dari bundel dihitung bagian harganya, akses pemberian admin = 0) dan tidak lebih dari harga tujuan.
    */
   private async upgradeCredit(product: { id: string; plans: { code: string; name: string; price: number }[] }, plan: { tier: number; price: number }, email: string) {
     const current = await this.prisma.enrollment.findFirst({
       where: { productId: product.id, user: { email: email.trim().toLowerCase() }, status: 'ACTIVE', tier: { lt: plan.tier }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
       orderBy: { tier: 'desc' },
-      select: { planCode: true },
+      select: { planCode: true, userId: true },
     });
     const from = current && product.plans.find((p) => p.code === current.planCode);
     if (!from) return null;
-    return { fromPlan: { code: from.code, name: from.name }, credit: Math.min(from.price, plan.price) };
+    const credit = Math.min(from.price, plan.price, await this.paidFor(current.userId, product.id));
+    return credit > 0 ? { fromPlan: { code: from.code, name: from.name }, credit } : null;
+  }
+
+  /**
+   * Total yang sudah dibayar user untuk satu kelas dari order lunas: harga item setelah diskon kupon dibagi
+   * proporsional (item bundel memakai bagian harganya). Order yang direfund tidak dihitung.
+   */
+  private async paidFor(userId: string, productId: string) {
+    const items = await this.prisma.orderItem.findMany({
+      where: { productId, order: { userId, status: 'PAID' } },
+      select: { unitPrice: true, qty: true, order: { select: { subtotal: true, total: true } } },
+    });
+    return items.reduce((sum, i) => sum + (i.order.subtotal > 0 ? Math.round((i.unitPrice * i.qty * i.order.total) / i.order.subtotal) : 0), 0);
+  }
+
+  /** Sudah punya akses aktif dengan tier setara/lebih tinggi → jangan ditawari/ditagih lagi (409). */
+  private async assertNotOwned(productId: string, tier: number, email: string) {
+    const existing = await this.prisma.enrollment.findFirst({
+      where: { productId, user: { email: email.trim().toLowerCase() }, status: 'ACTIVE', tier: { gte: tier }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException('Email ini sudah punya akses ke paket tersebut.');
   }
 
   /**
@@ -153,6 +176,7 @@ export class OrdersService {
       };
     }
     const q = await this.quote(dto as { productSlug: string; planCode: string; couponCode?: string }, buyerEmail);
+    if (buyerEmail) await this.assertNotOwned(q.product.id, q.plan.tier, buyerEmail);
     return {
       bundle: null,
       product: { slug: q.product.slug, title: q.product.title },
@@ -188,11 +212,7 @@ export class OrdersService {
 
     const { product, plan, coupon, subtotal, discount, total } = await this.quote(dto, email);
 
-    // Sudah punya akses dengan tier setara/lebih tinggi → jangan ditagih lagi
-    const existing = await this.prisma.enrollment.findFirst({
-      where: { productId: product.id, user: { email }, status: 'ACTIVE', tier: { gte: plan.tier }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
-    });
-    if (existing) throw new ConflictException('Email ini sudah punya akses ke paket tersebut.');
+    await this.assertNotOwned(product.id, plan.tier, email);
 
     return this.placeOrder(dto, email, method, {
       subtotal, discount, total, couponId: coupon?.id,

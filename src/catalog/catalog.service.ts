@@ -69,13 +69,20 @@ export class CatalogService {
       where,
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
       select: {
-        slug: true, title: true, description: true, price: true, compareAtPrice: true,
+        slug: true, title: true, description: true, price: true, compareAtPrice: true, coverUrl: true,
         items: {
           select: {
             plan: {
               select: {
                 code: true, name: true, tier: true, price: true, isActive: true,
-                product: { select: { slug: true, title: true, coverUrl: true, isPublished: true } },
+                product: {
+                  select: {
+                    slug: true, title: true, coverUrl: true, isPublished: true,
+                    // Ringkasan tiap kelas: deskripsi pendek, jumlah modul/lesson, durasi
+                    description: true,
+                    modules: { where: { isPublished: true }, select: { lessons: { ...PUBLISHED_LESSONS, select: LESSON_DURATION_SELECT } } },
+                  },
+                },
               },
             },
           },
@@ -86,7 +93,7 @@ export class CatalogService {
       .filter((b) => b.items.length && b.items.every((i) => i.plan.isActive && i.plan.product.isPublished))
       .map(({ items, ...b }) => ({
         ...b,
-        items: items.map(({ plan: { isActive: _a, product: { isPublished: _p, ...product }, ...plan } }) => ({ product, plan })),
+        items: items.map(({ plan: { isActive: _a, product: { isPublished: _p, ...product }, ...plan } }) => ({ product: this.bundleProduct(product), plan })),
         worth: items.reduce((t, i) => t + i.plan.price, 0),
       }));
   }
@@ -125,6 +132,12 @@ export class CatalogService {
         }))),
       }))),
     };
+  }
+
+  /** Kelas di dalam bundel: deskripsi dipendekkan + jumlah modul/lesson & durasi */
+  private bundleProduct({ modules, description, ...product }: { slug: string; title: string; coverUrl: string | null; description: string | null; modules: { lessons: Parameters<typeof lessonDuration>[0][] }[] }) {
+    const short = description && description.length > 280 ? `${description.slice(0, 277).trimEnd()}…` : description;
+    return { ...product, description: short, ...this.stats(modules) };
   }
 
   private stats(modules: { lessons: Parameters<typeof lessonDuration>[0][] }[]) {
