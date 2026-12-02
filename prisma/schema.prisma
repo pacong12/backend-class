@@ -76,6 +76,12 @@ enum TokenPurpose {
   EMAIL_VERIFICATION
 }
 
+/// ANY = kupon biasa; UPGRADE = hanya berlaku saat upgrade paket (ada potongan upgrade)
+enum CouponScope {
+  ANY
+  UPGRADE
+}
+
 enum CouponType {
   PERCENT
   FIXED
@@ -108,7 +114,11 @@ model User {
   refundsProcessed  Refund[]
   brandProfiles     BrandProfile[]
   promptFavorites   PromptFavorite[]
-  affiliateCoupons Coupon[] @relation("CouponAffiliate")
+  affiliateCoupons  Coupon[]            @relation("CouponAffiliate")
+  /// Order yang komisinya untuk akun afiliasi ini (dicatat saat lunas)
+  affiliateOrders   Order[]             @relation("OrderAffiliate")
+  affiliatePayouts  AffiliatePayout[]   @relation("PayoutAffiliate")
+  payoutsRecorded   AffiliatePayout[]   @relation("PayoutActor")
 }
 
 model Session {
@@ -225,14 +235,18 @@ model Bundle {
   price          Int
   /// Harga coret opsional; kosong = halaman jualan memakai jumlah harga paket satuannya
   compareAtPrice Int?
+  /// Sampul halaman jualan; kosong = frontend menyusun dari sampul kelas di dalamnya
+  coverUrl       String?
   isActive       Boolean  @default(false)
   /// Urutan tampil (kecil = lebih dulu)
   position       Int      @default(0)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  items  BundleItem[]
-  orders Order[]
+  items          BundleItem[]
+  orders         Order[]
+  /// Kupon upgrade yang khusus untuk pembeli bundel ini
+  upgradeCoupons Coupon[]     @relation("CouponRequiresBundle")
 
   @@index([position])
 }
@@ -569,50 +583,61 @@ model ChecklistProgress {
 
 // ───────────── Pembayaran (DOKU) ─────────────
 model Coupon {
-  id         String     @id @default(uuid())
-  code       String     @unique
-  affiliateName String?
-  affiliateUserId String?
-  commissionPercent Int @default(10)
-  type       CouponType
-  value      Int
-  maxUses    Int?
-  productId  String?
-  validFrom  DateTime?
-  validUntil DateTime?
-  isActive   Boolean    @default(true)
+  id                String      @id @default(uuid())
+  code              String      @unique
+  affiliateName     String?
+  affiliateUserId   String?
+  commissionPercent Int         @default(10)
+  type              CouponType
+  value             Int
+  maxUses           Int?
+  productId         String?
+  validFrom         DateTime?
+  validUntil        DateTime?
+  isActive          Boolean     @default(true)
+  appliesTo         CouponScope @default(ANY)
+  /// Kupon upgrade khusus pemilik kelas yang didapat dari bundel ini (hanya untuk appliesTo UPGRADE)
+  requiresBundleId  String?
 
-  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
-  affiliate User? @relation("CouponAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
-  orders  Order[]
+  product        Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  requiresBundle Bundle?  @relation("CouponRequiresBundle", fields: [requiresBundleId], references: [id], onDelete: Restrict)
+  affiliate      User?    @relation("CouponAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
+  orders         Order[]
+
   @@index([affiliateUserId])
 }
 
 model Order {
-  id            String      @id @default(uuid())
-  orderNo       String      @unique
-  userId        String?
-  buyerEmail    String
-  buyerName     String
-  buyerPhone    String?
-  subtotal      Int
-  discount      Int         @default(0)
-  total         Int
-  currency      String      @default("IDR")
-  status        OrderStatus @default(PENDING)
-  couponId      String?
+  id                  String      @id @default(uuid())
+  orderNo             String      @unique
+  userId              String?
+  buyerEmail          String
+  buyerName           String
+  buyerPhone          String?
+  subtotal            Int
+  discount            Int         @default(0)
+  total               Int
+  currency            String      @default("IDR")
+  status              OrderStatus @default(PENDING)
+  couponId            String?
   /// Order dari paket bundel (item-nya tetap satu baris per kelas)
-  bundleId      String?
-  paidAt        DateTime?
-  expiresAt     DateTime?
+  bundleId            String?
+  /// Afiliasi penerima komisi, persen, dan komisi rupiah: dicatat saat lunas (tidak ikut berubah bila kupon diubah);
+  /// komisi = (total − refund) × persen, disesuaikan saat refund
+  affiliateUserId     String?
+  affiliatePercent    Int?
+  affiliateCommission Int         @default(0)
+  paidAt              DateTime?
+  expiresAt           DateTime?
   /// Hash SHA-256 token halaman bayar (diberikan ke pembeli saat checkout; membuka instruksi bayar tanpa login)
-  viewTokenHash String?     @unique
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  viewTokenHash       String?     @unique
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
 
   user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   coupon      Coupon?      @relation(fields: [couponId], references: [id], onDelete: SetNull)
   bundle      Bundle?      @relation(fields: [bundleId], references: [id], onDelete: SetNull)
+  affiliate   User?        @relation("OrderAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
   items       OrderItem[]
   payments    Payment[]
   enrollments Enrollment[]
@@ -628,6 +653,25 @@ model Order {
   @@index([couponId, status])
   // Daftar order admin (terbaru dulu)
   @@index([createdAt])
+  // Dashboard afiliasi
+  @@index([affiliateUserId, status])
+}
+
+/// Pembayaran komisi ke afiliasi (per transfer). Saldo = komisi didapat − total pembayaran.
+model AffiliatePayout {
+  id              String   @id @default(uuid())
+  affiliateUserId String
+  amount          Int
+  paidAt          DateTime
+  /// Catatan bebas admin (mis. nomor transfer)
+  note            String?
+  actorId         String?
+  createdAt       DateTime @default(now())
+
+  affiliate User  @relation("PayoutAffiliate", fields: [affiliateUserId], references: [id], onDelete: Restrict)
+  actor     User? @relation("PayoutActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([affiliateUserId, paidAt])
 }
 
 model OrderItem {

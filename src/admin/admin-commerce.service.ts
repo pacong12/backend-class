@@ -73,7 +73,7 @@ export class AdminCommerceService {
     const [rows, paidOrders] = await Promise.all([
       this.prisma.coupon.findMany({
         orderBy: { code: 'asc' },
-        include: { product: { select: { slug: true, title: true } } },
+        include: { product: { select: { slug: true, title: true } }, requiresBundle: { select: { slug: true, title: true } } },
       }),
       this.prisma.order.groupBy({
         by: ['couponId'],
@@ -89,10 +89,20 @@ export class AdminCommerceService {
     });
   }
 
+  /** Syarat bundel hanya untuk kupon upgrade, dan bundelnya harus ada. */
+  private async assertUpgradeScope(appliesTo: 'ANY' | 'UPGRADE', requiresBundleId?: string | null) {
+    if (!requiresBundleId) return;
+    if (appliesTo !== 'UPGRADE') throw new BadRequestException('Syarat bundel hanya untuk kupon upgrade (appliesTo UPGRADE).');
+    if (!(await this.prisma.bundle.findUnique({ where: { id: requiresBundleId }, select: { id: true } }))) {
+      throw new BadRequestException('Bundel untuk syarat kupon tidak ditemukan.');
+    }
+  }
+
   async createCoupon(actor: AuthUser, dto: D.CreateCouponDto) {
     assertCouponValue(dto.type, dto.value);
     assertWindow(dto.validFrom, dto.validUntil);
     await this.assertAffiliate(dto.affiliateUserId);
+    await this.assertUpgradeScope(dto.appliesTo ?? 'ANY', dto.requiresBundleId);
     return this.writer.save(actor, 'coupon.create', 'Coupon', () => this.prisma.coupon.create({ data: dto }), { code: dto.code });
   }
 
@@ -103,6 +113,7 @@ export class AdminCommerceService {
     assertCouponValue(dto.type ?? current.type, dto.value ?? current.value);
     assertWindow(dto.validFrom !== undefined ? dto.validFrom : current.validFrom, dto.validUntil !== undefined ? dto.validUntil : current.validUntil);
     await this.assertAffiliate(dto.affiliateUserId);
+    await this.assertUpgradeScope(dto.appliesTo ?? current.appliesTo, dto.requiresBundleId !== undefined ? dto.requiresBundleId : current.requiresBundleId);
     return this.writer.save(actor, 'coupon.update', 'Coupon', () => this.prisma.coupon.update({ where: { id }, data: dto }), { changes: dto });
   }
 

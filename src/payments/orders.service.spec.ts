@@ -10,7 +10,8 @@ const plan = { id: 'plan-1', code: 'standar', name: 'Standar', tier: 1, price: 1
 const product = { id: 'p1', slug: 'kelas', title: 'Kelas AI', isPublished: true, plans: [plan, { ...plan, id: 'plan-2', code: 'lama', isActive: false }] };
 const dto = { productSlug: 'kelas', planCode: 'standar', buyerEmail: '  Budi@Contoh.COM ', buyerName: ' Budi ', buyerPhone: '081234567890' };
 const coupon = (over: Record<string, unknown> = {}) => ({
-  id: 'c1', code: 'HEMAT', type: 'PERCENT', value: 20, isActive: true, productId: null, validFrom: null, validUntil: null, maxUses: null, ...over,
+  id: 'c1', code: 'HEMAT', type: 'PERCENT', value: 20, isActive: true, productId: null, validFrom: null, validUntil: null, maxUses: null,
+  appliesTo: 'ANY', requiresBundleId: null, ...over,
 });
 
 function setup(env: Record<string, string> = {}) {
@@ -22,14 +23,16 @@ function setup(env: Record<string, string> = {}) {
     enrollment: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]), update: vi.fn() },
     orderItem: { findFirst: vi.fn().mockResolvedValue(null) },
     refund: { create: vi.fn() },
-    coupon: { update: vi.fn() },
+    coupon: { update: vi.fn(), findUnique: vi.fn().mockResolvedValue(null) },
     auditLog: { create: vi.fn() },
   };
   const prisma = {
     product: { findUnique: vi.fn().mockResolvedValue(product) },
     enrollment: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
     bundle: { findUnique: vi.fn() },
-    coupon: { findUnique: vi.fn() },
+    // Yang sudah dibayar untuk kelas ini (batas potongan upgrade): bawaan = harga penuh paket standar
+    orderItem: { findMany: vi.fn().mockResolvedValue([{ unitPrice: 150000, qty: 1, order: { subtotal: 150000, total: 150000 } }]) },
+    coupon: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     user: { findUnique: vi.fn().mockResolvedValue(null) },
     order: {
       create: vi.fn(async ({ data }: any) => ({ id: 'o1', ...data, payments: [{ id: 'pay-1', invoiceNo: data.orderNo }] })),
@@ -513,6 +516,27 @@ describe('OrdersService.reconcile & refund', () => {
     await expect(s.service.refund('o1', 'admin-1', { reason: 'salah', amount: 999999 })).rejects.toThrow('melebihi total');
   });
 
+  it('komisi afiliasi: dibekukan saat lunas, disesuaikan refund sebagian, refund penuh = 0', async () => {
+    const s = setup();
+    s.tx.order.findUniqueOrThrow.mockResolvedValue({
+      id: 'o1', orderNo: 'INV-1', userId: null, buyerEmail: 'budi@contoh.com', buyerName: 'Budi', buyerPhone: null, couponId: 'c-aff',
+      subtotal: 200000, discount: 0, total: 200000, paidAt: new Date('2026-11-22T17:30:00Z'),
+      items: [{ productId: 'p1', planCode: 'standar', tier: 1, unitPrice: 200000, qty: 1, product: { title: 'Kelas AI' }, plan: { name: 'Standar' } }],
+    });
+    s.tx.coupon.findUnique.mockResolvedValue({ affiliateUserId: 'aff-1', commissionPercent: 15 });
+    await s.service.fulfill('o1', { method: 'QRIS' });
+    expect(s.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { affiliateUserId: 'aff-1', affiliatePercent: 15, affiliateCommission: 30000 } });
+
+    const r = setup();
+    r.tx.order.findUniqueOrThrow.mockResolvedValue({ total: 200000, affiliatePercent: 15 });
+    await r.service.refund('o1', 'admin-1', { reason: 'sebagian', amount: 50000 });
+    expect(r.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { affiliateCommission: 22500 } });
+    const f = setup();
+    f.tx.order.findUniqueOrThrow.mockResolvedValue({ total: 200000, affiliatePercent: 15 });
+    await f.service.refund('o1', 'admin-1', { reason: 'penuh' });
+    expect(f.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { affiliateCommission: 0 } });
+  });
+
   it('refund hanya untuk order PAID', async () => {
     const s = setup();
     s.tx.order.updateMany.mockResolvedValueOnce({ count: 0 });
@@ -564,12 +588,109 @@ describe('OrdersService.publicQuote', () => {
       product: { slug: 'kelas', title: 'Kelas AI' },
       plan: { code: 'standar', name: 'Standar', tier: 1 },
       coupon: { code: 'HEMAT', type: 'PERCENT', value: 20 },
-      bundle: null, price: 150000,
+      bundle: null, upgrade: null, upgradeCoupon: null, price: 150000,
       subtotal: 150000, discount: 30000, total: 120000, currency: 'IDR',
     });
 
     await s.service.checkout({ ...dto, couponCode: 'hemat' });
     expect(s.prisma.order.create.mock.calls[0][0].data).toMatchObject({ subtotal: q.subtotal, discount: q.discount, total: q.total });
+  });
+
+  it('upgrade: pembeli yang login hanya membayar selisih dengan paket yang dimilikinya', async () => {
+    const s = setup();
+    const pro = { ...plan, id: 'plan-pro', code: 'pro', name: 'Pro', tier: 2, price: 400000 };
+    s.prisma.product.findUnique.mockResolvedValue({ ...product, plans: [plan, pro] });
+    // 1) paket yang dimiliki (kredit), 2) cek sudah punya tier setara → belum
+    s.prisma.enrollment.findFirst.mockResolvedValueOnce({ planCode: 'standar', userId: 'u1' }).mockResolvedValueOnce(null);
+    const q = await s.service.publicQuote({ productSlug: 'kelas', planCode: 'pro' }, 'Budi@Contoh.com');
+    expect(q).toMatchObject({ price: 400000, upgrade: { fromPlan: { code: 'standar' }, credit: 150000 }, subtotal: 250000, total: 250000 });
+    expect(s.prisma.enrollment.findFirst.mock.calls[0][0].where).toMatchObject({ user: { email: 'budi@contoh.com' }, tier: { lt: 2 }, status: 'ACTIVE' });
+  });
+
+  it('upgrade: tanpa login (tanpa email) harga penuh', async () => {
+    const s = setup();
+    s.prisma.enrollment.findFirst.mockResolvedValue({ planCode: 'standar' });
+    await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'standar' })).resolves.toMatchObject({ upgrade: null, subtotal: 150000 });
+    expect(s.prisma.enrollment.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('upgrade: potongan dibatasi nominal yang dibayar (kelas dari bundel = bagian harganya)', async () => {
+    const s = setup();
+    const pro = { ...plan, id: 'plan-pro', code: 'pro', name: 'Pro', tier: 2, price: 400000 };
+    s.prisma.product.findUnique.mockResolvedValue({ ...product, plans: [plan, pro] });
+    s.prisma.enrollment.findFirst.mockResolvedValueOnce({ planCode: 'standar', userId: 'u1' }).mockResolvedValueOnce(null);
+    // Dapat paket standar lewat bundel: bagian harga 90 rb, lalu kupon 10% di order bundel
+    s.prisma.orderItem.findMany.mockResolvedValue([{ unitPrice: 90000, qty: 1, order: { subtotal: 200000, total: 180000 } }]);
+    const q = await s.service.publicQuote({ productSlug: 'kelas', planCode: 'pro' }, 'budi@contoh.com');
+    expect(q).toMatchObject({ upgrade: { credit: 81000 }, subtotal: 319000 });
+    expect(s.prisma.orderItem.findMany.mock.calls[0][0].where).toEqual({ productId: product.id, order: { userId: 'u1', status: 'PAID' } });
+  });
+
+  it('upgrade: akses pemberian admin (tanpa pembayaran) tidak mendapat potongan', async () => {
+    const s = setup();
+    const pro = { ...plan, id: 'plan-pro', code: 'pro', name: 'Pro', tier: 2, price: 400000 };
+    s.prisma.product.findUnique.mockResolvedValue({ ...product, plans: [plan, pro] });
+    s.prisma.enrollment.findFirst.mockResolvedValueOnce({ planCode: 'standar', userId: 'u1' }).mockResolvedValueOnce(null);
+    s.prisma.orderItem.findMany.mockResolvedValue([]);
+    await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'pro' }, 'budi@contoh.com')).resolves.toMatchObject({ upgrade: null, total: 400000 });
+  });
+
+  it('kupon UPGRADE: ditolak tanpa upgrade, dan ditolak di bundel', async () => {
+    const s = setup();
+    s.prisma.coupon.findUnique.mockResolvedValue(coupon({ code: 'NAIK', appliesTo: 'UPGRADE', type: 'FIXED', value: 100000 }));
+    await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'standar', couponCode: 'naik' })).rejects.toThrow('hanya untuk upgrade');
+    s.prisma.bundle.findUnique.mockResolvedValue({ id: 'b1', slug: 'bnd', title: 'Paket Pelajar', price: 300000, isActive: true, items: [{ plan: { ...plan, isActive: true, product: { id: product.id, slug: 'kelas', title: 'Kelas AI', isPublished: true } } }] });
+    await expect(s.service.publicQuote({ bundleSlug: 'bnd', couponCode: 'naik' })).rejects.toThrow('hanya untuk upgrade');
+  });
+
+  it('kupon UPGRADE dengan syarat bundel: hanya untuk yang mendapat kelasnya dari bundel itu', async () => {
+    const s = setup();
+    const pro = { ...plan, id: 'plan-pro', code: 'pro', name: 'Pro', tier: 2, price: 400000 };
+    s.prisma.product.findUnique.mockResolvedValue({ ...product, plans: [plan, pro] });
+    s.prisma.coupon.findUnique.mockResolvedValue(coupon({ code: 'NAIK', appliesTo: 'UPGRADE', requiresBundleId: 'b1', type: 'FIXED', value: 100000 }));
+    (s.prisma as any).orderItem.count = vi.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    s.prisma.bundle.findUnique.mockResolvedValue({ title: 'Paket Pelajar' });
+    // Gagal di kupon (sebelum cek 409): hanya satu pencarian enrollment
+    s.prisma.enrollment.findFirst.mockResolvedValueOnce({ planCode: 'standar', userId: 'u1' });
+    await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'pro', couponCode: 'naik' }, 'budi@contoh.com')).rejects.toThrow('khusus pembeli Paket Pelajar');
+    s.prisma.enrollment.findFirst.mockResolvedValueOnce({ planCode: 'standar', userId: 'u1' }).mockResolvedValueOnce(null);
+    const q = await s.service.publicQuote({ productSlug: 'kelas', planCode: 'pro', couponCode: 'naik' }, 'budi@contoh.com');
+    expect(q).toMatchObject({ upgrade: { credit: 150000 }, subtotal: 250000, discount: 100000, total: 150000, upgradeCoupon: null });
+  });
+
+  it('saran kupon upgrade: potongan terbesar yang berlaku untuk member ini', async () => {
+    const s = setup();
+    const pro = { ...plan, id: 'plan-pro', code: 'pro', name: 'Pro', tier: 2, price: 400000 };
+    s.prisma.product.findUnique.mockResolvedValue({ ...product, plans: [plan, pro] });
+    s.prisma.enrollment.findFirst.mockResolvedValueOnce({ planCode: 'standar', userId: 'u1' }).mockResolvedValueOnce(null);
+    s.prisma.coupon.findMany.mockResolvedValue([
+      coupon({ code: 'KECIL', appliesTo: 'UPGRADE', type: 'FIXED', value: 50000 }),
+      coupon({ code: 'BESAR', appliesTo: 'UPGRADE', type: 'PERCENT', value: 40 }),
+      coupon({ code: 'BUNDEL', appliesTo: 'UPGRADE', type: 'FIXED', value: 200000, requiresBundleId: 'b9' }),
+    ]);
+    (s.prisma as any).orderItem.count = vi.fn().mockResolvedValue(0); // bukan pembeli bundel b9
+    const q = await s.service.publicQuote({ productSlug: 'kelas', planCode: 'pro' }, 'budi@contoh.com');
+    expect(q.upgradeCoupon).toEqual({ code: 'BESAR', discount: 100000 });
+    // tanpa login tidak ada saran
+    await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'pro' })).resolves.toMatchObject({ upgradeCoupon: null });
+  });
+
+  it('quote untuk paket setara/lebih rendah milik pembeli yang login → 409', async () => {
+    const s = setup();
+    s.prisma.enrollment.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'e1' });
+    await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'standar' }, 'budi@contoh.com')).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('upgrade di checkout: order, item, dan baris DOKU memakai harga selisih', async () => {
+    const s = setup();
+    const pro = { ...plan, id: 'plan-pro', code: 'pro', name: 'Pro', tier: 2, price: 400000 };
+    s.prisma.product.findUnique.mockResolvedValue({ ...product, plans: [plan, pro] });
+    // 1) cari paket yang dimiliki (kredit), 2) cek sudah punya tier setara → belum
+    s.prisma.enrollment.findFirst.mockResolvedValueOnce({ planCode: 'standar', userId: 'u1' }).mockResolvedValueOnce(null);
+    await s.service.checkout({ ...dto, planCode: 'pro' });
+    const data = s.prisma.order.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ subtotal: 250000, discount: 0, total: 250000 });
+    expect(data.items.create[0]).toMatchObject({ planCode: 'pro', tier: 2, unitPrice: 250000 });
   });
 
   it('bundel: harga tetap, satu item per kelas, harga dibagi sebanding & jumlahnya tepat', async () => {

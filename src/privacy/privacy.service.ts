@@ -107,6 +107,9 @@ export class PrivacyService {
       // Profil brand (nama usaha, warna, dll.) & prompt favorit milik pemilik data
       await tx.brandProfile.deleteMany({ where: { userId } });
       await tx.promptFavorite.deleteMany({ where: { userId } });
+      // Akun afiliasi: nama di kupon & catatan transfer bisa memuat identitas; nominal komisi tetap untuk pembukuan
+      await tx.coupon.updateMany({ where: { affiliateUserId: userId }, data: { affiliateName: null } });
+      await tx.affiliatePayout.updateMany({ where: { affiliateUserId: userId }, data: { note: null } });
       await tx.checklistProgress.deleteMany({ where: { userId } });
       await tx.enrollment.deleteMany({ where: { userId } });
       await tx.loginThrottle.deleteMany({ where: { key: originalEmail } });
