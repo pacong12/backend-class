@@ -107,8 +107,8 @@ describe('Paket bundel ("Paket Pelajar")', () => {
     const kreator = await createUser(t, 'kreator');
     await t.prisma.user.update({ where: { id: kreator.id }, data: { role: 'AFFILIATE' } });
     const code = `${TAG.toUpperCase()}AFF`;
-    await t.http().post('/api/admin/coupons').set(admin)
-      .send({ code, type: 'PERCENT', value: 10, affiliateName: 'Kreator', affiliateUserId: kreator.id, commissionPercent: 20 }).expect(201);
+    const coupon = (await t.http().post('/api/admin/coupons').set(admin)
+      .send({ code, type: 'PERCENT', value: 10, affiliateName: 'Kreator', affiliateUserId: kreator.id, commissionPercent: 20 }).expect(201)).body;
     const order = (await t.http().post('/api/checkout')
       .send({ bundleSlug: slug('pelajar'), buyerEmail: email('pembeli-aff'), buyerName: 'P', couponCode: code }).expect(201)).body;
     expect(order.total).toBe(179_100);
@@ -117,7 +117,30 @@ describe('Paket bundel ("Paket Pelajar")', () => {
     const token = (await t.http().post('/api/auth/login').send({ email: kreator.email, password: PASSWORD }).expect(200)).body.accessToken;
     const me = (await t.http().get('/api/affiliate/me').set({ Authorization: `Bearer ${token}` }).expect(200)).body;
     expect(me.coupons[0]).toMatchObject({ code, paidCount: 1, paidRevenue: 179_100, commissionDue: 35_820 });
-    expect(me.coupons[0].orders[0].item).toEqual({ kind: 'BUNDLE', title: 'Paket Pelajar' });
+    expect(me.coupons[0].orders[0]).toMatchObject({ item: { kind: 'BUNDLE', title: 'Paket Pelajar' }, commission: 35_820 });
+    expect(me.summary).toEqual({ earned: 35_820, paid: 0, due: 35_820 });
+    const kreatorAuth = { Authorization: `Bearer ${token}` };
+
+    // Persen kupon diubah: komisi penjualan lama tidak berubah
+    await t.http().patch(`/api/admin/coupons/${coupon.id}`).set(admin).send({ commissionPercent: 50 }).expect(200);
+    expect((await t.http().get('/api/affiliate/me').set(kreatorAuth).expect(200)).body.summary.earned).toBe(35_820);
+
+    // Pembayaran komisi: tidak boleh melebihi saldo; saldo berkurang
+    const listed = (await t.http().get('/api/admin/affiliates').set(admin).expect(200)).body.find((x: { id: string }) => x.id === kreator.id);
+    expect(listed).toMatchObject({ earned: 35_820, paid: 0, due: 35_820, orderCount: 1 });
+    await t.http().post(`/api/admin/affiliates/${kreator.id}/payouts`).set(admin).send({ amount: 40_000 }).expect(400);
+    await t.http().post(`/api/admin/affiliates/${kreator.id}/payouts`).set(admin).send({ amount: 30_000, note: 'Transfer BCA' }).expect(201);
+    expect((await t.http().get('/api/affiliate/me').set(kreatorAuth).expect(200)).body.summary).toEqual({ earned: 35_820, paid: 30_000, due: 5_820 });
+    expect((await t.http().get('/api/affiliate/me/payouts').set(kreatorAuth).expect(200)).body).toMatchObject([{ amount: 30_000, note: 'Transfer BCA' }]);
+
+    // Daftar order berhalaman
+    const page = (await t.http().get('/api/affiliate/me/orders?pageSize=10').set(kreatorAuth).expect(200)).body;
+    expect(page).toMatchObject({ total: 1, page: 1, items: [{ orderNo: order.orderNo, commission: 35_820 }] });
+
+    // Refund sebagian: komisi dari uang yang tidak dikembalikan
+    const id = (await t.prisma.order.findUniqueOrThrow({ where: { orderNo: order.orderNo } })).id;
+    await t.http().post(`/api/admin/orders/${id}/refund`).set(admin).send({ reason: 'sebagian', amount: 79_100 }).expect(200);
+    expect((await t.http().get('/api/affiliate/me').set(kreatorAuth).expect(200)).body.summary).toEqual({ earned: 20_000, paid: 30_000, due: -10_000 });
   });
 
   it('refund order bundel mencabut akses semua kelas di dalamnya', async () => {

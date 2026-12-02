@@ -17,6 +17,7 @@ function setup() {
     refund: { updateMany: vi.fn() },
     session: del(), userToken: del(), lessonProgress: del(), checklistProgress: del(), enrollment: del(), loginThrottle: del(), brandProfile: del(), promptFavorite: del(),
     auditLog: { updateMany: vi.fn(), create: vi.fn() },
+    coupon: { updateMany: vi.fn() }, affiliatePayout: { updateMany: vi.fn() },
     user: { update: vi.fn() },
     $executeRaw: vi.fn(),
   };
@@ -58,6 +59,9 @@ describe('PrivacyService.anonymize', () => {
       expect(s.tx[m].deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
     }
     expect(s.tx.loginThrottle.deleteMany).toHaveBeenCalledWith({ where: { key: 'budi@a.com' } });
+    // Akun afiliasi: nama di kupon & catatan transfer dibersihkan
+    expect(s.tx.coupon.updateMany).toHaveBeenCalledWith({ where: { affiliateUserId: 'u1' }, data: { affiliateName: null } });
+    expect(s.tx.affiliatePayout.updateMany).toHaveBeenCalledWith({ where: { affiliateUserId: 'u1' }, data: { note: null } });
     expect(s.tx.auditLog.updateMany).toHaveBeenCalledWith({ where: { targetType: 'User', targetId: 'u1' }, data: { meta: Prisma.DbNull } });
   });
 

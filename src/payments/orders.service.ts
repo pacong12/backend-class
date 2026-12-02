@@ -46,6 +46,9 @@ export function splitPrice<P extends { price: number }>(plans: P[], total: numbe
   });
 }
 
+/** Komisi afiliasi (rupiah, dibulatkan ke bawah) dari nominal yang tidak direfund. */
+export const commissionOf = (amount: number, percent: number) => Math.floor((Math.max(amount, 0) * percent) / 100);
+
 /** Potongan kupon untuk subtotal (persen dibulatkan ke bawah, maksimal sebesar subtotal). */
 export const couponDiscount = (c: { type: 'PERCENT' | 'FIXED'; value: number }, subtotal: number) =>
   Math.min(subtotal, c.type === 'PERCENT' ? Math.floor((subtotal * c.value) / 100) : c.value);
@@ -489,6 +492,14 @@ export class OrdersService {
       if (claimed.count === 0) return null;
 
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { product: true, plan: true } } } });
+      // Komisi afiliasi dicatat saat lunas: afiliasi & persen kupon saat ini dibekukan di order
+      const aff = order.couponId ? await tx.coupon.findUnique({ where: { id: order.couponId }, select: { affiliateUserId: true, commissionPercent: true } }) : null;
+      if (aff?.affiliateUserId) {
+        await tx.order.update({
+          where: { id: orderId },
+          data: { affiliateUserId: aff.affiliateUserId, affiliatePercent: aff.commissionPercent, affiliateCommission: commissionOf(order.total, aff.commissionPercent) },
+        });
+      }
       const paidData = { status: 'SUCCESS' as const, paidAt: now, method: info.method, ...(info.raw ? { rawResponse: encryptJson(info.raw) } : {}) };
       if (info.invoiceNo) {
         // Hanya invoice yang benar-benar dibayar yang lunas; percobaan lain (pembeli ganti metode) ditutup
@@ -594,10 +605,14 @@ export class OrdersService {
     const changed = await this.prisma.$transaction(async (tx) => {
       const r = await tx.order.updateMany({ where: { id: orderId, status: 'PAID' }, data: { status: 'REFUNDED' } });
       if (r.count === 0) return false;
-      const { total } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } });
+      const { total, affiliatePercent } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true, affiliatePercent: true } });
       const amount = dto.amount ?? total;
       if (amount > total) throw new BadRequestException(`Nominal refund melebihi total order (${total}).`);
       await tx.refund.create({ data: { orderId, amount, reason: dto.reason.trim(), actorId } });
+      // Komisi afiliasi hanya dari uang yang tidak dikembalikan (refund penuh → 0)
+      if (typeof affiliatePercent === 'number') {
+        await tx.order.update({ where: { id: orderId }, data: { affiliateCommission: commissionOf(total - amount, affiliatePercent) } });
+      }
       // Akses yang berasal dari order ini: kembali ke paket tertinggi dari order lunas lain untuk kelas
       // yang sama (mis. refund upgrade Pro → kembali ke Dasar yang sudah dibayar); bila tidak ada, dicabut.
       const enrollments = await tx.enrollment.findMany({ where: { orderId }, select: { id: true, userId: true, productId: true } });
