@@ -52,7 +52,7 @@ describe('Order admin menampilkan afiliasi', () => {
 describe('GET /api/referral/:code', () => {
   it('kode valid: info publik tanpa data pribadi afiliasi', async () => {
     const res = (await t.http().get(`/api/referral/${CODE.toLowerCase()}`).expect(200)).body;
-    expect(res).toEqual({ code: CODE, type: 'PERCENT', value: 10, appliesTo: 'ANY', productId: course.product.id, affiliateName: 'Kreator' });
+    expect(res).toEqual({ code: CODE, type: 'PERCENT', value: 10, appliesTo: 'ANY', productId: course.product.id });
   });
 
   it('nonaktif, bukan kupon afiliasi, dan tidak ada → 404', async () => {
@@ -64,5 +64,39 @@ describe('GET /api/referral/:code', () => {
       const res = await t.http().get(`/api/referral/${c}`).expect(404);
       expect(res.body.detail).toBe('Kode referal tidak ditemukan.');
     }
+  });
+});
+
+describe('Kebocoran afiliasi', () => {
+  it('pemilik kupon tidak bisa memakainya (quote & checkout)', async () => {
+    const body = { productSlug: slug('referal'), planCode: 'dasar', couponCode: CODE };
+    const tok = (await login(t, kreator.email)).token;
+    const res = await t.http().post('/api/checkout/quote').set({ Authorization: `Bearer ${tok}` }).send(body).expect(400);
+    expect(res.body.detail).toBe('Kupon ini tidak bisa dipakai oleh pemiliknya.');
+    await t.http().post('/api/checkout').send({ ...body, buyerEmail: kreator.email.toUpperCase(), buyerName: 'K' }).expect(400);
+  });
+
+  it('afiliasi & persen dibekukan saat order dibuat, bukan saat bayar', async () => {
+    const other = await createUser(t, 'afiliasi-lain');
+    const code = `${TAG.toUpperCase()}FRZ`;
+    const coupon = await t.prisma.coupon.create({
+      data: { code, type: 'PERCENT', value: 10, commissionPercent: 20, affiliateName: 'K', affiliateUserId: kreator.id, productId: course.product.id },
+    });
+    const res = await t.http().post('/api/checkout')
+      .send({ productSlug: slug('referal'), planCode: 'dasar', buyerEmail: email('beku'), buyerName: 'B', couponCode: code }).expect(201);
+    await t.prisma.coupon.update({ where: { id: coupon.id }, data: { affiliateUserId: other.id, commissionPercent: 90 } });
+    await dokuNotify(t, { order: { invoice_number: res.body.orderNo, amount: res.body.total }, transaction: { status: 'SUCCESS' } }).expect(200);
+    const o = await t.prisma.order.findUniqueOrThrow({ where: { orderNo: res.body.orderNo } });
+    expect(o).toMatchObject({ affiliateUserId: kreator.id, affiliatePercent: 20, affiliateCommission: Math.floor((res.body.total * 20) / 100) });
+  });
+
+  it('dashboard & daftar order afiliasi tidak memuat data pembeli', async () => {
+    const tok = (await login(t, kreator.email)).token;
+    const h = { Authorization: `Bearer ${tok}` };
+    const text = JSON.stringify([
+      (await t.http().get('/api/affiliate/me').set(h).expect(200)).body,
+      (await t.http().get('/api/affiliate/me/orders').set(h).expect(200)).body,
+    ]);
+    expect(text).not.toMatch(/buyer|@e2e\.test|pembeli-aff/i);
   });
 });

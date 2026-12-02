@@ -103,12 +103,12 @@ export class AffiliateService {
     const now = new Date();
     const c = await this.prisma.coupon.findUnique({
       where: { code: code.trim().toUpperCase() },
-      select: { code: true, type: true, value: true, appliesTo: true, productId: true, affiliateName: true, affiliateUserId: true, isActive: true, validFrom: true, validUntil: true },
+      select: { code: true, type: true, value: true, appliesTo: true, productId: true, affiliateUserId: true, isActive: true, validFrom: true, validUntil: true },
     });
     if (!c || !c.isActive || !c.affiliateUserId || (c.validFrom && c.validFrom > now) || (c.validUntil && c.validUntil < now)) {
       throw new NotFoundException('Kode referal tidak ditemukan.');
     }
-    return { code: c.code, type: c.type, value: c.value, appliesTo: c.appliesTo, productId: c.productId, affiliateName: c.affiliateName };
+    return { code: c.code, type: c.type, value: c.value, appliesTo: c.appliesTo, productId: c.productId };
   }
 
   // ───────── Admin ─────────

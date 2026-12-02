@@ -519,13 +519,14 @@ describe('OrdersService.reconcile & refund', () => {
   it('komisi afiliasi: dibekukan saat lunas, disesuaikan refund sebagian, refund penuh = 0', async () => {
     const s = setup();
     s.tx.order.findUniqueOrThrow.mockResolvedValue({
-      id: 'o1', orderNo: 'INV-1', userId: null, buyerEmail: 'budi@contoh.com', buyerName: 'Budi', buyerPhone: null, couponId: 'c-aff',
+      id: 'o1', orderNo: 'INV-1', userId: null, buyerEmail: 'budi@contoh.com', buyerName: 'Budi', buyerPhone: null, couponId: 'c-aff', affiliateUserId: 'aff-1', affiliatePercent: 15,
       subtotal: 200000, discount: 0, total: 200000, paidAt: new Date('2026-11-22T17:30:00Z'),
       items: [{ productId: 'p1', planCode: 'standar', tier: 1, unitPrice: 200000, qty: 1, product: { title: 'Kelas AI' }, plan: { name: 'Standar' } }],
     });
-    s.tx.coupon.findUnique.mockResolvedValue({ affiliateUserId: 'aff-1', commissionPercent: 15 });
     await s.service.fulfill('o1', { method: 'QRIS' });
-    expect(s.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { affiliateUserId: 'aff-1', affiliatePercent: 15, affiliateCommission: 30000 } });
+    // persen dari order (dibekukan saat dibuat), kupon tidak dibaca ulang
+    expect(s.tx.coupon.findUnique).not.toHaveBeenCalled();
+    expect(s.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { affiliateCommission: 30000 } });
 
     const r = setup();
     r.tx.order.findUniqueOrThrow.mockResolvedValue({ total: 200000, affiliatePercent: 15 });
@@ -535,6 +536,33 @@ describe('OrdersService.reconcile & refund', () => {
     f.tx.order.findUniqueOrThrow.mockResolvedValue({ total: 200000, affiliatePercent: 15 });
     await f.service.refund('o1', 'admin-1', { reason: 'penuh' });
     expect(f.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { affiliateCommission: 0 } });
+  });
+
+  it('pembeli = afiliasinya sendiri: komisi 0 (afiliasi tetap tercatat)', async () => {
+    const s = setup();
+    s.tx.order.findUniqueOrThrow.mockResolvedValue({
+      id: 'o1', orderNo: 'INV-1', userId: null, buyerEmail: 'budi@contoh.com', buyerName: 'Budi', buyerPhone: null, couponId: 'c-aff', affiliateUserId: 'aff-1', affiliatePercent: 15,
+      subtotal: 200000, discount: 0, total: 200000, paidAt: new Date(),
+      items: [{ productId: 'p1', planCode: 'standar', tier: 1, unitPrice: 200000, qty: 1, product: { title: 'Kelas AI' }, plan: { name: 'Standar' } }],
+    });
+    s.tx.user.findUnique.mockResolvedValue({ id: 'aff-1', email: 'budi@contoh.com', name: 'Budi', emailVerifiedAt: new Date() });
+    await s.service.fulfill('o1', {});
+    expect(s.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { affiliateCommission: 0 } });
+  });
+
+  it('checkout: kupon afiliasi disimpan di order; dipakai pemiliknya ditolak', async () => {
+    const aff = coupon({ affiliateUserId: 'aff-1', commissionPercent: 20 });
+    const s = setup();
+    s.prisma.coupon.findUnique.mockResolvedValue(aff);
+    vi.spyOn(s.service, 'fulfill').mockResolvedValue(true);
+    await s.service.checkout({ ...dto, couponCode: 'HEMAT' });
+    expect(s.prisma.order.create.mock.calls[0][0].data).toMatchObject({ affiliateUserId: 'aff-1', affiliatePercent: 20 });
+
+    const own = setup();
+    own.prisma.coupon.findUnique.mockResolvedValue(aff);
+    own.prisma.user.findUnique.mockResolvedValue({ id: 'aff-1' });
+    await expect(own.service.checkout({ ...dto, couponCode: 'HEMAT' })).rejects.toThrow('Kupon ini tidak bisa dipakai oleh pemiliknya.');
+    expect(own.prisma.order.create).not.toHaveBeenCalled();
   });
 
   it('refund hanya untuk order PAID', async () => {

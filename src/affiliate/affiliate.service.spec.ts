@@ -5,14 +5,14 @@ function setup(coupon: any) {
   const prisma = { coupon: { findUnique: vi.fn().mockResolvedValue(coupon) } };
   return { svc: new AffiliateService(prisma as any, {} as any), prisma };
 }
-const base = { code: 'KREATOR', type: 'PERCENT', value: 10, appliesTo: 'ANY', productId: null, affiliateName: 'Kreator', affiliateUserId: 'u1', isActive: true, validFrom: null, validUntil: null };
+const base = { code: 'KREATOR', type: 'PERCENT', value: 10, appliesTo: 'ANY', productId: null, affiliateUserId: 'u1', isActive: true, validFrom: null, validUntil: null };
 
 describe('AffiliateService.referral', () => {
-  it('mengembalikan info publik tanpa id/email afiliasi, kode dinormalkan', async () => {
+  it('mengembalikan info publik tanpa nama/id/email afiliasi, kode dinormalkan', async () => {
     const { svc, prisma } = setup(base);
     const res = await svc.referral(' kreator ');
     expect(prisma.coupon.findUnique.mock.calls[0][0].where).toEqual({ code: 'KREATOR' });
-    expect(res).toEqual({ code: 'KREATOR', type: 'PERCENT', value: 10, appliesTo: 'ANY', productId: null, affiliateName: 'Kreator' });
+    expect(res).toEqual({ code: 'KREATOR', type: 'PERCENT', value: 10, appliesTo: 'ANY', productId: null });
   });
 
   it.each([
