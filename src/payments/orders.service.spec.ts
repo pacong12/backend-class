@@ -564,12 +564,41 @@ describe('OrdersService.publicQuote', () => {
       product: { slug: 'kelas', title: 'Kelas AI' },
       plan: { code: 'standar', name: 'Standar', tier: 1 },
       coupon: { code: 'HEMAT', type: 'PERCENT', value: 20 },
-      bundle: null, price: 150000,
+      bundle: null, upgrade: null, price: 150000,
       subtotal: 150000, discount: 30000, total: 120000, currency: 'IDR',
     });
 
     await s.service.checkout({ ...dto, couponCode: 'hemat' });
     expect(s.prisma.order.create.mock.calls[0][0].data).toMatchObject({ subtotal: q.subtotal, discount: q.discount, total: q.total });
+  });
+
+  it('upgrade: pembeli yang login hanya membayar selisih dengan paket yang dimilikinya', async () => {
+    const s = setup();
+    const pro = { ...plan, id: 'plan-pro', code: 'pro', name: 'Pro', tier: 2, price: 400000 };
+    s.prisma.product.findUnique.mockResolvedValue({ ...product, plans: [plan, pro] });
+    s.prisma.enrollment.findFirst.mockResolvedValue({ planCode: 'standar' });
+    const q = await s.service.publicQuote({ productSlug: 'kelas', planCode: 'pro' }, 'Budi@Contoh.com');
+    expect(q).toMatchObject({ price: 400000, upgrade: { fromPlan: { code: 'standar' }, credit: 150000 }, subtotal: 250000, total: 250000 });
+    expect(s.prisma.enrollment.findFirst.mock.calls[0][0].where).toMatchObject({ user: { email: 'budi@contoh.com' }, tier: { lt: 2 }, status: 'ACTIVE' });
+  });
+
+  it('upgrade: tanpa login (tanpa email) harga penuh', async () => {
+    const s = setup();
+    s.prisma.enrollment.findFirst.mockResolvedValue({ planCode: 'standar' });
+    await expect(s.service.publicQuote({ productSlug: 'kelas', planCode: 'standar' })).resolves.toMatchObject({ upgrade: null, subtotal: 150000 });
+    expect(s.prisma.enrollment.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('upgrade di checkout: order, item, dan baris DOKU memakai harga selisih', async () => {
+    const s = setup();
+    const pro = { ...plan, id: 'plan-pro', code: 'pro', name: 'Pro', tier: 2, price: 400000 };
+    s.prisma.product.findUnique.mockResolvedValue({ ...product, plans: [plan, pro] });
+    // 1) cari paket yang dimiliki (kredit), 2) cek sudah punya tier setara → belum
+    s.prisma.enrollment.findFirst.mockResolvedValueOnce({ planCode: 'standar' }).mockResolvedValueOnce(null);
+    await s.service.checkout({ ...dto, planCode: 'pro' });
+    const data = s.prisma.order.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ subtotal: 250000, discount: 0, total: 250000 });
+    expect(data.items.create[0]).toMatchObject({ planCode: 'pro', tier: 2, unitPrice: 250000 });
   });
 
   it('bundel: harga tetap, satu item per kelas, harga dibagi sebanding & jumlahnya tepat', async () => {

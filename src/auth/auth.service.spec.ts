@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { createHash } from 'node:crypto';
 import { TooManyAttemptsException } from '../common/too-many-attempts.exception.js';
@@ -320,35 +320,18 @@ describe('AuthService', () => {
       expect(loginThrottle.clear).not.toHaveBeenCalled();
     });
 
-    it('akun tanpa kelas tidak bisa masuk walau password benar', async () => {
+    it('akun tanpa kelas tetap bisa masuk (mis. untuk melihat katalog, order, dan data pribadinya)', async () => {
       const { service, prisma } = setup();
       prisma.user.findUnique.mockResolvedValue(known());
       prisma.enrollment.count.mockResolvedValue(0);
-      await expect(service.login('budi@a.com', RIGHT, {})).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.login('budi@a.com', RIGHT, {})).resolves.toHaveProperty('accessToken');
     });
 
-    it('akun tanpa kelas + password salah tetap 401 biasa (status pembelian tidak bocor)', async () => {
-      const { service, prisma } = setup();
-      prisma.user.findUnique.mockResolvedValue(known());
-      prisma.enrollment.count.mockResolvedValue(0);
-      await expect(service.login('budi@a.com', WRONG, {})).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(prisma.enrollment.count).not.toHaveBeenCalled();
-    });
-
-    it('sesi lama akun tanpa kelas tidak bisa diperpanjang', async () => {
+    it('sesi akun tanpa kelas tetap bisa diperpanjang', async () => {
       const { service, prisma } = setup();
       prisma.session.findUnique.mockResolvedValue({ id: 's1', userId: 'u1', expiresAt: new Date(Date.now() + 60_000), revokedAt: null, user: { id: 'u1', role: 'USER', isActive: true, credentialsChangedAt: null } });
       prisma.enrollment.count.mockResolvedValue(0);
-      await expect(service.refresh('tok', {})).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(prisma.session.create).not.toHaveBeenCalled();
-    });
-
-    it('admin tetap bisa masuk tanpa pembelian', async () => {
-      const { service, prisma } = setup();
-      prisma.user.findUnique.mockResolvedValue({ ...known(), role: 'SUPERADMIN' });
-      prisma.enrollment.count.mockResolvedValue(0);
-      await expect(service.login('budi@a.com', RIGHT, {})).resolves.toHaveProperty('accessToken');
-      expect(prisma.enrollment.count).not.toHaveBeenCalled();
+      await expect(service.refresh('tok', {})).resolves.toHaveProperty('accessToken');
     });
 
     it('login berhasil membuka kunci', async () => {
