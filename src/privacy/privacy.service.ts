@@ -81,20 +81,24 @@ export class PrivacyService {
     const lockedHash = await argon2.hash(randomBytes(32).toString('hex'));
 
     await this.prisma.$transaction(async (tx) => {
-      const orders = await tx.order.findMany({ where: { OR: [{ userId }, { buyerEmail: originalEmail }] }, select: { id: true, orderNo: true } });
+      const orders = await tx.order.findMany({
+        where: { OR: [{ userId }, { buyerEmail: originalEmail }] },
+        select: { id: true, payments: { select: { invoiceNo: true } } },
+      });
       const orderIds = orders.map((o) => o.id);
-      const orderNos = orders.map((o) => o.orderNo);
+      // Setiap percobaan bayar punya nomor invoice DOKU sendiri (<orderNo>, <orderNo>M1, …)
+      const invoices = orders.flatMap((o) => o.payments.map((p) => p.invoiceNo));
 
       // Transaksi tetap ada (nominal, nomor, tanggal) tanpa identitas pembeli
       await tx.order.updateMany({ where: { id: { in: orderIds } }, data: { buyerEmail: anonymizedEmail(userId), buyerName: ANONYMIZED_NAME, buyerPhone: null } });
       await tx.payment.updateMany({ where: { orderId: { in: orderIds } }, data: { rawResponse: Prisma.DbNull, payUrl: null } });
       // Alasan refund ditulis bebas oleh admin dan bisa memuat nama pembeli
       await tx.refund.updateMany({ where: { orderId: { in: orderIds } }, data: { reason: '[dihapus: permintaan pemilik data]' } });
-      if (orderNos.length) {
+      if (invoices.length) {
         await tx.$executeRaw`
           UPDATE "PaymentWebhookEvent"
           SET "payload" = jsonb_build_object('redacted', true, 'invoice_number', "payload"->'order'->>'invoice_number')
-          WHERE "payload"->'order'->>'invoice_number' = ANY(${orderNos})`;
+          WHERE "payload"->'order'->>'invoice_number' = ANY(${invoices})`;
       }
 
       await tx.session.deleteMany({ where: { userId } });
@@ -103,10 +107,17 @@ export class PrivacyService {
       // Profil brand (nama usaha, warna, dll.) & prompt favorit milik pemilik data
       await tx.brandProfile.deleteMany({ where: { userId } });
       await tx.promptFavorite.deleteMany({ where: { userId } });
+      // Akun afiliasi: nama di kupon & catatan transfer bisa memuat identitas; nominal komisi tetap untuk pembukuan
+      await tx.coupon.updateMany({ where: { affiliateUserId: userId }, data: { affiliateName: null } });
+      await tx.affiliatePayout.updateMany({ where: { affiliateUserId: userId }, data: { note: null } });
       await tx.checklistProgress.deleteMany({ where: { userId } });
       await tx.enrollment.deleteMany({ where: { userId } });
       await tx.loginThrottle.deleteMany({ where: { key: originalEmail } });
       await tx.auditLog.updateMany({ where: { targetType: 'User', targetId: userId }, data: { meta: Prisma.DbNull } });
+      // Audit refund menyalin alasan refund (bisa memuat nama pembeli)
+      if (orderIds.length) {
+        await tx.auditLog.updateMany({ where: { targetType: 'Order', targetId: { in: orderIds } }, data: { meta: Prisma.DbNull } });
+      }
 
       await tx.user.update({
         where: { id: userId },

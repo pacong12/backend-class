@@ -23,6 +23,12 @@ export class CatalogController {
     return this.catalog.bundles();
   }
 
+  /** Detail satu paket bundel aktif (isi kelas & paket, harga, nilai satuan) */
+  @Get('bundles/:slug')
+  bundle(@Param('slug') slug: string) {
+    return this.catalog.bundle(slug);
+  }
+
   /** Trailer: video lesson preview, bisa ditonton tanpa login */
   @Get(':slug/preview/:lessonId')
   preview(@Param('slug') slug: string, @Param('lessonId', ParseUUIDPipe) lessonId: string) {

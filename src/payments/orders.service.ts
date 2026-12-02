@@ -27,7 +27,7 @@ const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 /** Line item DOKU: total harus sama dengan nominal tagihan (diskon dilebur ke satu baris). */
 /**
  * Baris tagihan untuk DOKU: jumlahnya harus sama dengan total. `price` = harga paket yang ditagihkan
- * (= OrderItem.unitPrice).
+ * (sudah dikurangi kredit upgrade, = OrderItem.unitPrice).
  */
 export const lineItemsFor = (title: string, plan: { name: string }, price: number, discount: number, total: number) =>
   discount ? [{ name: `${title} ${plan.name} setelah diskon`, price: total, quantity: 1 }] : [{ name: `${title} ${plan.name}`, price, quantity: 1 }];
@@ -45,6 +45,13 @@ export function splitPrice<P extends { price: number }>(plans: P[], total: numbe
     return { plan, unitPrice };
   });
 }
+
+/** Komisi afiliasi (rupiah, dibulatkan ke bawah) dari nominal yang tidak direfund. */
+export const commissionOf = (amount: number, percent: number) => Math.floor((Math.max(amount, 0) * percent) / 100);
+
+/** Potongan kupon untuk subtotal (persen dibulatkan ke bawah, maksimal sebesar subtotal). */
+export const couponDiscount = (c: { type: 'PERCENT' | 'FIXED'; value: number }, subtotal: number) =>
+  Math.min(subtotal, c.type === 'PERCENT' ? Math.floor((subtotal * c.value) / 100) : c.value);
 
 /** Instruksi bayar untuk frontend. Saat ini selalu REDIRECT ke halaman DOKU (langsung ke metode yang dipilih). */
 export function paymentInstruction(p: { method: string | null; payUrl: string | null; expiresAt: Date | null }) {
@@ -68,14 +75,103 @@ export class OrdersService {
    * Satu-satunya tempat harga dihitung, dipakai oleh cek harga (halaman jualan) dan checkout,
    * sehingga yang ditampilkan selalu sama dengan yang ditagihkan.
    */
-  async quote(dto: { productSlug: string; planCode: string; couponCode?: string }) {
+  async quote(dto: { productSlug: string; planCode: string; couponCode?: string }, buyerEmail?: string) {
     const product = await this.prisma.product.findUnique({ where: { slug: dto.productSlug }, include: { plans: true } });
     const plan = product?.plans.find((p) => p.code === dto.planCode && p.isActive);
     if (!product || !product.isPublished || !plan) throw new NotFoundException('Produk atau paket tidak tersedia.');
-    const subtotal = plan.price;
+    const upgrade = buyerEmail ? await this.upgradeCredit(product, plan, buyerEmail) : null;
+    const subtotal = plan.price - (upgrade?.credit ?? 0);
     const coupon = dto.couponCode ? await this.validCoupon(dto.couponCode, product.id) : null;
-    const discount = coupon ? Math.min(subtotal, coupon.type === 'PERCENT' ? Math.floor((subtotal * coupon.value) / 100) : coupon.value) : 0;
-    return { product, plan, coupon, subtotal, discount, total: subtotal - discount };
+    if (coupon) await this.assertCouponScope(coupon, { upgrade: !!upgrade, productId: product.id, buyerEmail });
+    const discount = coupon ? couponDiscount(coupon, subtotal) : 0;
+    return { product, plan, upgrade, coupon, subtotal, discount, total: subtotal - discount };
+  }
+
+  /**
+   * Upgrade cukup bayar selisih: pemilik paket tier lebih rendah yang masih aktif mendapat potongan sebesar
+   * harga paket yang dimilikinya sekarang, tetapi tidak lebih dari yang benar-benar ia bayar untuk kelas ini
+   * (kelas dari bundel dihitung bagian harganya, akses pemberian admin = 0) dan tidak lebih dari harga tujuan.
+   */
+  private async upgradeCredit(product: { id: string; plans: { code: string; name: string; price: number }[] }, plan: { tier: number; price: number }, email: string) {
+    const current = await this.prisma.enrollment.findFirst({
+      where: { productId: product.id, user: { email: email.trim().toLowerCase() }, status: 'ACTIVE', tier: { lt: plan.tier }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      orderBy: { tier: 'desc' },
+      select: { planCode: true, userId: true },
+    });
+    const from = current && product.plans.find((p) => p.code === current.planCode);
+    if (!from) return null;
+    const credit = Math.min(from.price, plan.price, await this.paidFor(current.userId, product.id));
+    return credit > 0 ? { fromPlan: { code: from.code, name: from.name }, credit } : null;
+  }
+
+  /**
+   * Total yang sudah dibayar user untuk satu kelas dari order lunas: harga item setelah diskon kupon dibagi
+   * proporsional (item bundel memakai bagian harganya). Order yang direfund tidak dihitung.
+   */
+  private async paidFor(userId: string, productId: string) {
+    const items = await this.prisma.orderItem.findMany({
+      where: { productId, order: { userId, status: 'PAID' } },
+      select: { unitPrice: true, qty: true, order: { select: { subtotal: true, total: true } } },
+    });
+    return items.reduce((sum, i) => sum + (i.order.subtotal > 0 ? Math.round((i.unitPrice * i.qty * i.order.total) / i.order.subtotal) : 0), 0);
+  }
+
+  /**
+   * Kupon UPGRADE hanya berlaku saat ada potongan upgrade; bila punya syarat bundel, hanya untuk pemilik kelas
+   * yang didapat dari bundel itu (order lunas berisi kelas ini dari bundel tersebut).
+   */
+  private async assertCouponScope(
+    c: { appliesTo: 'ANY' | 'UPGRADE'; requiresBundleId: string | null },
+    ctx: { upgrade: boolean; productId: string | null; buyerEmail?: string },
+  ) {
+    if (c.appliesTo !== 'UPGRADE') return;
+    if (!ctx.upgrade) throw new BadRequestException('Kupon ini hanya untuk upgrade paket.');
+    if (c.requiresBundleId && !(ctx.productId && ctx.buyerEmail && (await this.gotFromBundle(ctx.buyerEmail, ctx.productId, c.requiresBundleId)))) {
+      const b = await this.prisma.bundle.findUnique({ where: { id: c.requiresBundleId }, select: { title: true } });
+      throw new BadRequestException(`Kupon ini khusus pembeli ${b?.title ?? 'paket bundel tertentu'}.`);
+    }
+  }
+
+  private async gotFromBundle(email: string, productId: string, bundleId: string) {
+    const n = await this.prisma.orderItem.count({
+      where: { productId, order: { status: 'PAID', bundleId, user: { email: email.trim().toLowerCase() } } },
+    });
+    return n > 0;
+  }
+
+  /**
+   * Saran kupon upgrade untuk member yang login: kupon UPGRADE aktif yang berlaku untuknya (kelas ini atau semua
+   * kelas, syarat bundel terpenuhi, kuota tersisa) dengan potongan terbesar. Kode hanya diberikan ke yang berhak.
+   */
+  private async suggestUpgradeCoupon(productId: string, subtotal: number, buyerEmail: string) {
+    const now = new Date();
+    const candidates = await this.prisma.coupon.findMany({
+      where: {
+        appliesTo: 'UPGRADE', isActive: true,
+        OR: [{ productId: null }, { productId }],
+        AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: now } }] }, { OR: [{ validUntil: null }, { validUntil: { gte: now } }] }],
+      },
+    });
+    let best: { code: string; discount: number } | null = null;
+    for (const c of candidates) {
+      if (c.requiresBundleId && !(await this.gotFromBundle(buyerEmail, productId, c.requiresBundleId))) continue;
+      if (c.maxUses !== null) {
+        const used = await this.prisma.order.count({ where: { couponId: c.id, OR: [{ status: 'PAID' }, { status: 'PENDING', expiresAt: { gt: now } }] } });
+        if (used >= c.maxUses) continue;
+      }
+      const discount = couponDiscount(c, subtotal);
+      if (discount > 0 && (!best || discount > best.discount)) best = { code: c.code, discount };
+    }
+    return best;
+  }
+
+  /** Sudah punya akses aktif dengan tier setara/lebih tinggi → jangan ditawari/ditagih lagi (409). */
+  private async assertNotOwned(productId: string, tier: number, email: string) {
+    const existing = await this.prisma.enrollment.findFirst({
+      where: { productId, user: { email: email.trim().toLowerCase() }, status: 'ACTIVE', tier: { gte: tier }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException('Email ini sudah punya akses ke paket tersebut.');
   }
 
   /**
@@ -93,7 +189,8 @@ export class OrdersService {
     const plans = bundle.items.map((i) => i.plan).sort((a, b) => a.product.title.localeCompare(b.product.title));
     const subtotal = bundle.price;
     const coupon = dto.couponCode ? await this.validCoupon(dto.couponCode, null) : null;
-    const discount = coupon ? Math.min(subtotal, coupon.type === 'PERCENT' ? Math.floor((subtotal * coupon.value) / 100) : coupon.value) : 0;
+    if (coupon) await this.assertCouponScope(coupon, { upgrade: false, productId: null });
+    const discount = coupon ? couponDiscount(coupon, subtotal) : 0;
     return { bundle, plans, coupon, subtotal, discount, total: subtotal - discount };
   }
 
@@ -128,6 +225,7 @@ export class OrdersService {
           })),
         },
         coupon: b.coupon ? { code: b.coupon.code, type: b.coupon.type, value: b.coupon.value } : null,
+        upgrade: null,
         price: b.bundle.price,
         subtotal: b.subtotal,
         discount: b.discount,
@@ -135,12 +233,17 @@ export class OrdersService {
         currency: 'IDR',
       };
     }
-    const q = await this.quote(dto as { productSlug: string; planCode: string; couponCode?: string });
+    const q = await this.quote(dto as { productSlug: string; planCode: string; couponCode?: string }, buyerEmail);
+    if (buyerEmail) await this.assertNotOwned(q.product.id, q.plan.tier, buyerEmail);
     return {
       bundle: null,
       product: { slug: q.product.slug, title: q.product.title },
       plan: { code: q.plan.code, name: q.plan.name, tier: q.plan.tier },
       coupon: q.coupon ? { code: q.coupon.code, type: q.coupon.type, value: q.coupon.value } : null,
+      /** Hanya untuk pembeli yang login: paket yang sudah dimiliki dan potongannya */
+      upgrade: q.upgrade,
+      /** Kupon upgrade yang berlaku untuk member ini (belum dipakai); null bila tidak ada atau kupon sudah diisi */
+      upgradeCoupon: q.upgrade && !q.coupon && buyerEmail ? await this.suggestUpgradeCoupon(q.product.id, q.subtotal, buyerEmail) : null,
       price: q.plan.price,
       subtotal: q.subtotal,
       discount: q.discount,
@@ -167,13 +270,9 @@ export class OrdersService {
       });
     }
 
-    const { product, plan, coupon, subtotal, discount, total } = await this.quote(dto);
+    const { product, plan, coupon, subtotal, discount, total } = await this.quote(dto, email);
 
-    // Sudah punya akses dengan tier setara/lebih tinggi → jangan ditagih lagi
-    const existing = await this.prisma.enrollment.findFirst({
-      where: { productId: product.id, user: { email }, status: 'ACTIVE', tier: { gte: plan.tier }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
-    });
-    if (existing) throw new ConflictException('Email ini sudah punya akses ke paket tersebut.');
+    await this.assertNotOwned(product.id, plan.tier, email);
 
     return this.placeOrder(dto, email, method, {
       subtotal, discount, total, couponId: coupon?.id,
@@ -393,6 +492,14 @@ export class OrdersService {
       if (claimed.count === 0) return null;
 
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { product: true, plan: true } } } });
+      // Komisi afiliasi dicatat saat lunas: afiliasi & persen kupon saat ini dibekukan di order
+      const aff = order.couponId ? await tx.coupon.findUnique({ where: { id: order.couponId }, select: { affiliateUserId: true, commissionPercent: true } }) : null;
+      if (aff?.affiliateUserId) {
+        await tx.order.update({
+          where: { id: orderId },
+          data: { affiliateUserId: aff.affiliateUserId, affiliatePercent: aff.commissionPercent, affiliateCommission: commissionOf(order.total, aff.commissionPercent) },
+        });
+      }
       const paidData = { status: 'SUCCESS' as const, paidAt: now, method: info.method, ...(info.raw ? { rawResponse: encryptJson(info.raw) } : {}) };
       if (info.invoiceNo) {
         // Hanya invoice yang benar-benar dibayar yang lunas; percobaan lain (pembeli ganti metode) ditutup
@@ -498,10 +605,14 @@ export class OrdersService {
     const changed = await this.prisma.$transaction(async (tx) => {
       const r = await tx.order.updateMany({ where: { id: orderId, status: 'PAID' }, data: { status: 'REFUNDED' } });
       if (r.count === 0) return false;
-      const { total } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } });
+      const { total, affiliatePercent } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true, affiliatePercent: true } });
       const amount = dto.amount ?? total;
       if (amount > total) throw new BadRequestException(`Nominal refund melebihi total order (${total}).`);
       await tx.refund.create({ data: { orderId, amount, reason: dto.reason.trim(), actorId } });
+      // Komisi afiliasi hanya dari uang yang tidak dikembalikan (refund penuh → 0)
+      if (typeof affiliatePercent === 'number') {
+        await tx.order.update({ where: { id: orderId }, data: { affiliateCommission: commissionOf(total - amount, affiliatePercent) } });
+      }
       // Akses yang berasal dari order ini: kembali ke paket tertinggi dari order lunas lain untuk kelas
       // yang sama (mis. refund upgrade Pro → kembali ke Dasar yang sudah dibayar); bila tidak ada, dicabut.
       const enrollments = await tx.enrollment.findMany({ where: { orderId }, select: { id: true, userId: true, productId: true } });

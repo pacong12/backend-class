@@ -72,12 +72,14 @@ describe('Checkout & notifikasi DOKU', () => {
     expect(order?.status).toBe('PAID');
   });
 
-  it('sudah punya akses tier setara → 409; upgrade ke Pro boleh', async () => {
+  it('sudah punya akses tier setara → 409; upgrade ke Pro cukup bayar selisih', async () => {
     const first = await checkout('upgrade').expect(201);
     await notify(first.body.orderNo, 100_000).expect(200);
     await checkout('upgrade').expect(409);
     const pro = await checkout('upgrade', 'pro').expect(201);
-    await notify(pro.body.orderNo, 250_000).expect(200, { fulfilled: true });
+    // Pemilik Dasar (100 rb) membayar selisih ke Pro (250 rb)
+    expect((await t.prisma.order.findUniqueOrThrow({ where: { orderNo: pro.body.orderNo } })).total).toBe(150_000);
+    await notify(pro.body.orderNo, 150_000).expect(200, { fulfilled: true });
     expect(await access('upgrade')).toEqual({ status: 'ACTIVE', planCode: 'pro', tier: 2 });
   });
 
@@ -85,7 +87,7 @@ describe('Checkout & notifikasi DOKU', () => {
     const dasar = await checkout('refund').expect(201);
     await notify(dasar.body.orderNo, 100_000).expect(200);
     const pro = await checkout('refund', 'pro').expect(201);
-    await notify(pro.body.orderNo, 250_000).expect(200);
+    await notify(pro.body.orderNo, 150_000).expect(200); // selisih upgrade
     const id = async (no: string) => (await t.prisma.order.findUniqueOrThrow({ where: { orderNo: no } })).id;
     const auth = { Authorization: `Bearer ${admin}` };
     await t.http().post(`/api/admin/orders/${await id(pro.body.orderNo)}/refund`).set(auth).send({ reason: 'uji refund' }).expect(200);
