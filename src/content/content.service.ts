@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../common/decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { fileSize } from '../payments/order-item-view.js';
 import { isSignable, StorageService } from '../storage/storage.service.js';
 import { AccessService } from './access.service.js';
 import { lessonDuration } from './lesson-duration.js';
@@ -253,6 +254,67 @@ export class ContentService {
     }
     const filename = d.asset.filename || d.asset.ref.split('/').pop() || 'file';
     const signed = await this.storage.readUrl(d.asset.ref, URL_TTL.download, filename);
+    return { url: signed.url, expiresAt: signed.expiresAt, filename };
+  }
+
+  // ───────── Produk lain yang dibeli ─────────
+  /**
+   * "Produk saya": unduhan yang dimiliki (akses ACTIVE) + pesanan jasa yang sudah dibayar, terbaru dulu.
+   * Link unduh diminta per file. Jasa membawa status pengerjaan dan brief miliknya sendiri.
+   */
+  async myProducts(user: AuthUser) {
+    const [purchases, services] = await Promise.all([
+      this.prisma.productPurchase.findMany({
+        where: { userId: user.id, status: 'ACTIVE' },
+        select: {
+          createdAt: true, order: { select: { orderNo: true } },
+          otherProduct: {
+            select: {
+              slug: true, kind: true, title: true, coverUrl: true,
+              files: { orderBy: { position: 'asc' }, select: { id: true, title: true, asset: { select: { sizeBytes: true } } } },
+            },
+          },
+        },
+      }),
+      this.prisma.orderItem.findMany({
+        where: { otherProduct: { kind: 'SERVICE' }, order: { userId: user.id, status: 'PAID' } },
+        select: {
+          brief: true, fulfillment: true, deliveryNote: true,
+          order: { select: { orderNo: true, paidAt: true, createdAt: true } },
+          otherProduct: { select: { slug: true, kind: true, title: true, coverUrl: true } },
+        },
+      }),
+    ]);
+    const rows = [
+      ...purchases.map((p) => ({
+        product: { slug: p.otherProduct.slug, title: p.otherProduct.title, kind: p.otherProduct.kind, coverUrl: p.otherProduct.coverUrl },
+        purchasedAt: p.createdAt,
+        orderNo: p.order?.orderNo ?? null,
+        files: p.otherProduct.files.map((f) => ({ id: f.id, title: f.title, sizeBytes: fileSize(f.asset) })),
+        service: null,
+      })),
+      ...services.map((i) => ({
+        product: { slug: i.otherProduct!.slug, title: i.otherProduct!.title, kind: i.otherProduct!.kind, coverUrl: i.otherProduct!.coverUrl },
+        purchasedAt: i.order.paidAt ?? i.order.createdAt,
+        orderNo: i.order.orderNo,
+        files: [],
+        service: { fulfillment: i.fulfillment ?? 'NEW', deliveryNote: i.deliveryNote, brief: i.brief },
+      })),
+    ];
+    return rows.sort((a, b) => b.purchasedAt.getTime() - a.purchasedAt.getTime());
+  }
+
+  /** Link unduhan berumur pendek untuk satu file produk lain; hanya pemilik dengan akses ACTIVE. */
+  async otherProductFileLink(user: AuthUser, slug: string, fileId: string) {
+    const f = await this.prisma.otherProductFile.findFirst({
+      where: { id: fileId, otherProduct: { slug } },
+      include: { asset: true, otherProduct: { select: { id: true } } },
+    });
+    const owned = f && await this.prisma.productPurchase.findFirst({ where: { userId: user.id, otherProductId: f.otherProduct.id, status: 'ACTIVE' }, select: { id: true } });
+    if (!f || !owned) throw new NotFoundException('File tidak ditemukan.');
+    if (!isSignable(f.asset.provider)) throw new ConflictException('File ini tidak tersimpan di penyimpanan yang bisa diunduh.');
+    const filename = f.asset.filename || f.asset.ref.split('/').pop() || 'file';
+    const signed = await this.storage.readUrl(f.asset.ref, URL_TTL.download, filename);
     return { url: signed.url, expiresAt: signed.expiresAt, filename };
   }
 

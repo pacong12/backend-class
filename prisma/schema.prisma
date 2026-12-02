@@ -107,6 +107,7 @@ model User {
   sessions          Session[]
   tokens            UserToken[]
   enrollments       Enrollment[]
+  purchases         ProductPurchase[]
   orders            Order[]
   lessonProgress    LessonProgress[]
   checklistProgress ChecklistProgress[]
@@ -204,26 +205,90 @@ model ProductPlan {
 }
 
 /// Produk di luar sistem kelas (paket SFX, template, jasa, …): hanya kartu di katalog, dibeli lewat `href`
+/// LINK = kartu ke tautan luar (tidak bisa dibeli); DOWNLOAD = file diunduh setelah bayar; SERVICE = jasa, ditangani admin manual
+enum OtherProductKind {
+  LINK
+  DOWNLOAD
+  SERVICE
+}
+
+/// Status pengerjaan item jasa (SERVICE)
+enum ServiceFulfillment {
+  NEW
+  IN_PROGRESS
+  DONE
+}
+
+enum PurchaseStatus {
+  ACTIVE
+  REVOKED
+}
+
 model OtherProduct {
-  id             String   @id @default(uuid())
-  title          String
-  description    String
-  price          Int
+  id              String           @id @default(uuid())
+  kind            OtherProductKind @default(LINK)
+  /// Wajib untuk DOWNLOAD/SERVICE (dipakai checkout & halaman member)
+  slug            String?          @unique
+  /// Sampul halaman jual & kartu
+  coverUrl        String?
+  /// Deskripsi panjang (markdown) untuk halaman jual
+  longDescription String?
+  title           String
+  description     String
+  price           Int
   /// Harga coret opsional
-  compareAtPrice Int?
+  compareAtPrice  Int?
   /// Tampilkan "mulai" di depan harga
-  startsFrom     Boolean  @default(false)
+  startsFrom      Boolean          @default(false)
   /// Ikon kartu; daftar nilainya di OTHER_PRODUCT_ICONS
-  icon           String   @default("package")
+  icon            String           @default("package")
   /// Tautan beli; kosong = "Segera hadir"
-  href           String?
-  isActive       Boolean  @default(false)
+  href            String?
+  isActive        Boolean          @default(false)
   /// Urutan tampil (kecil = lebih dulu)
-  position       Int      @default(0)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  position        Int              @default(0)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  files       OtherProductFile[]
+  purchases   ProductPurchase[]
+  orderItems  OrderItem[]
+  bundleItems BundleItem[]
 
   @@index([position])
+}
+
+/// File yang dikirim ke pembeli produk DOWNLOAD (aset R2 privat)
+model OtherProductFile {
+  id             String @id @default(uuid())
+  otherProductId String
+  assetId        String
+  title          String
+  position       Int    @default(0)
+
+  otherProduct OtherProduct @relation(fields: [otherProductId], references: [id], onDelete: Cascade)
+  asset        MediaAsset   @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@unique([otherProductId, assetId])
+  @@index([otherProductId])
+}
+
+/// Kepemilikan produk lain (DOWNLOAD/SERVICE) hasil order lunas
+model ProductPurchase {
+  id             String         @id @default(uuid())
+  userId         String
+  otherProductId String
+  orderId        String?
+  status         PurchaseStatus @default(ACTIVE)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  otherProduct OtherProduct @relation(fields: [otherProductId], references: [id], onDelete: Cascade)
+  order        Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, otherProductId])
+  @@index([orderId])
 }
 
 /// Paket bundel promo: beberapa kelas (masing-masing dengan paketnya) dijual sekali bayar, harga tetap
@@ -252,14 +317,18 @@ model Bundle {
 }
 
 model BundleItem {
-  id       String @id @default(uuid())
-  bundleId String
-  planId   String
+  id             String  @id @default(uuid())
+  bundleId       String
+  /// Tepat satu dari planId / otherProductId terisi
+  planId         String?
+  otherProductId String?
 
-  bundle Bundle      @relation(fields: [bundleId], references: [id], onDelete: Cascade)
-  plan   ProductPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  bundle       Bundle        @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  plan         ProductPlan?  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  otherProduct OtherProduct? @relation(fields: [otherProductId], references: [id], onDelete: Cascade)
 
   @@unique([bundleId, planId])
+  @@unique([bundleId, otherProductId])
 }
 
 model Enrollment {
@@ -295,12 +364,13 @@ model MediaAsset {
   durationSec Int?
   createdAt   DateTime      @default(now())
 
-  lessons          Lesson[]       @relation("LessonVideo")
-  lessonThumbnails Lesson[]       @relation("LessonThumbnail")
-  downloads        Download[]
-  styleEntries     StyleEntry[]   @relation("StylePreview")
-  styleVideos      StyleEntry[]   @relation("StyleVideo")
-  glossaryVisuals  GlossaryTerm[] @relation("GlossaryVisual")
+  lessons           Lesson[]           @relation("LessonVideo")
+  lessonThumbnails  Lesson[]           @relation("LessonThumbnail")
+  downloads         Download[]
+  otherProductFiles OtherProductFile[]
+  styleEntries      StyleEntry[]       @relation("StylePreview")
+  styleVideos       StyleEntry[]       @relation("StyleVideo")
+  glossaryVisuals   GlossaryTerm[]     @relation("GlossaryVisual")
 
   // Pembersih upload batal (harian)
   @@index([provider, createdAt])
@@ -634,13 +704,14 @@ model Order {
   createdAt           DateTime    @default(now())
   updatedAt           DateTime    @updatedAt
 
-  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
-  coupon      Coupon?      @relation(fields: [couponId], references: [id], onDelete: SetNull)
-  bundle      Bundle?      @relation(fields: [bundleId], references: [id], onDelete: SetNull)
-  affiliate   User?        @relation("OrderAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
+  user        User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  coupon      Coupon?           @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  bundle      Bundle?           @relation(fields: [bundleId], references: [id], onDelete: SetNull)
+  affiliate   User?             @relation("OrderAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
   items       OrderItem[]
   payments    Payment[]
   enrollments Enrollment[]
+  purchases   ProductPurchase[]
   refund      Refund?
 
   @@index([userId])
@@ -675,18 +746,26 @@ model AffiliatePayout {
 }
 
 model OrderItem {
-  id        String @id @default(uuid())
-  orderId   String
-  productId String
-  planId    String
-  planCode  String
-  tier      Int
-  unitPrice Int
-  qty       Int    @default(1)
+  id             String              @id @default(uuid())
+  orderId        String
+  /// Kolom kelas terisi untuk item kelas; kosong untuk item produk lain
+  productId      String?
+  planId         String?
+  planCode       String?
+  tier           Int?
+  /// Terisi untuk item produk lain (DOWNLOAD/SERVICE)
+  otherProductId String?
+  /// Khusus jasa (SERVICE): permintaan pembeli (bisa memuat data pribadi), status pengerjaan, dan catatan hasil
+  brief          String?
+  fulfillment    ServiceFulfillment?
+  deliveryNote   String?
+  unitPrice      Int
+  qty            Int                 @default(1)
 
-  order   Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
-  plan    ProductPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  order        Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product      Product?      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  plan         ProductPlan?  @relation(fields: [planId], references: [id], onDelete: Restrict)
+  otherProduct OtherProduct? @relation(fields: [otherProductId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
 }

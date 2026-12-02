@@ -33,7 +33,8 @@ const button = (url: string, label: string) =>
 /** Rincian pembayaran yang ditampilkan di email akses kelas. */
 export interface Receipt {
   orderNo: string;
-  items: { title: string; plan: string; price: number }[];
+  /** plan kosong untuk produk lain; kind: kelas (default), file digital, atau jasa */
+  items: { title: string; plan?: string | null; price: number; kind?: 'COURSE' | 'DOWNLOAD' | 'SERVICE' }[];
   subtotal: number;
   discount: number;
   total: number;
@@ -65,7 +66,7 @@ export function paymentMethodLabel(method: string | null) {
 }
 
 function receiptText(r: Receipt) {
-  const lines = r.items.map((i) => `- ${i.title} (paket ${i.plan}): ${rupiah(i.price)}`);
+  const lines = r.items.map((i) => `- ${i.title}${i.plan ? ` (paket ${i.plan})` : ''}: ${rupiah(i.price)}`);
   if (r.discount) lines.push(`Subtotal: ${rupiah(r.subtotal)}`, `Diskon: -${rupiah(r.discount)}`);
   lines.push(`Total dibayar: ${rupiah(r.total)}`, `Metode: ${paymentMethodLabel(r.method)}`, `Waktu: ${tanggalWaktu(r.paidAt, r.timeZone)}`);
   return `Rincian pembayaran ${r.orderNo}\n${lines.join('\n')}`;
@@ -75,7 +76,7 @@ function receiptHtml(r: Receipt) {
   const row = (label: string, value: string, bold = false) =>
     `<tr><td style="padding:6px 0;color:#4a4855">${label}</td><td style="padding:6px 0;text-align:right${bold ? ';font-weight:700' : ''}">${value}</td></tr>`;
   const rows = [
-    ...r.items.map((i) => row(`${esc(i.title)}<br><span style="font-size:12px;color:#6e6c78">Paket ${esc(i.plan)}</span>`, esc(rupiah(i.price)))),
+    ...r.items.map((i) => row(`${esc(i.title)}${i.plan ? `<br><span style="font-size:12px;color:#6e6c78">Paket ${esc(i.plan)}</span>` : ''}`, esc(rupiah(i.price)))),
     ...(r.discount ? [row('Subtotal', esc(rupiah(r.subtotal))), row('Diskon', `-${esc(rupiah(r.discount))}`)] : []),
     row('Total dibayar', esc(rupiah(r.total)), true),
     row('Metode', esc(paymentMethodLabel(r.method))),
@@ -86,15 +87,27 @@ function receiptHtml(r: Receipt) {
 }
 
 /** Email setelah pembayaran lunas: akses kelas + bukti pembayaran. */
-export function accessGranted(p: { brand: string; name: string; receipt: Receipt; setPasswordUrl?: string; loginUrl: string }): MailMessage {
-  const list = p.receipt.items.map((i) => i.title).join(', ');
+export function accessGranted(p: { brand: string; name: string; receipt: Receipt; setPasswordUrl?: string; loginUrl: string; productsUrl?: string }): MailMessage {
+  const items = p.receipt.items;
+  const list = items.map((i) => i.title).join(', ');
+  const hasCourse = items.some((i) => !i.kind || i.kind === 'COURSE');
+  const hasDownload = items.some((i) => i.kind === 'DOWNLOAD');
+  const hasService = items.some((i) => i.kind === 'SERVICE');
+  const what = hasCourse ? 'akses kelas' : hasDownload ? 'produk digital' : 'pesanan jasa';
+  const home = hasCourse ? null : p.productsUrl;
+  const notes = [
+    ...(hasDownload ? [`File bisa diunduh di halaman Produk saya${p.productsUrl ? `: ${p.productsUrl}` : ''}.`] : []),
+    ...(hasService ? ['Tim kami akan menghubungimu.'] : []),
+  ];
   const next = p.setPasswordUrl
-    ? { text: `Buat password untuk masuk (tautan berlaku 72 jam):\n${p.setPasswordUrl}`, html: button(p.setPasswordUrl, 'Buat password & masuk kelas') + '<p>Tautan berlaku 72 jam.</p>' }
-    : { text: `Masuk dengan akun kamu di ${p.loginUrl}`, html: button(p.loginUrl, 'Masuk ke kelas') };
+    ? { text: `Buat password untuk masuk (tautan berlaku 72 jam):\n${p.setPasswordUrl}`, html: button(p.setPasswordUrl, hasCourse ? 'Buat password & masuk kelas' : 'Buat password & masuk') + '<p>Tautan berlaku 72 jam.</p>' }
+    : { text: `Masuk dengan akun kamu di ${home ?? p.loginUrl}`, html: button(home ?? p.loginUrl, home ? 'Buka Produk saya' : hasCourse ? 'Masuk ke kelas' : 'Masuk') };
+  const noteText = notes.length ? `\n${notes.join('\n')}\n` : '';
+  const noteHtml = notes.map((n) => `<p>${esc(n)}</p>`).join('');
   return {
-    subject: `Pembayaran diterima — akses kelas: ${list}`,
-    text: `Halo ${p.name},\n\nPembayaran ${p.receipt.orderNo} sudah kami terima. Kamu sekarang punya akses ke: ${list}.\n\n${next.text}\n\n${receiptText(p.receipt)}\n\n${p.brand}`,
-    html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Pembayaran <b>${esc(p.receipt.orderNo)}</b> sudah kami terima. Kamu sekarang punya akses ke: <b>${esc(list)}</b>.</p>${next.html}${receiptHtml(p.receipt)}`),
+    subject: `Pembayaran diterima — ${what}: ${list}`,
+    text: `Halo ${p.name},\n\nPembayaran ${p.receipt.orderNo} sudah kami terima. Kamu sekarang punya akses ke: ${list}.\n${noteText}\n${next.text}\n\n${receiptText(p.receipt)}\n\n${p.brand}`,
+    html: layout(p.brand, `<p>Halo ${esc(p.name)},</p><p>Pembayaran <b>${esc(p.receipt.orderNo)}</b> sudah kami terima. Kamu sekarang punya akses ke: <b>${esc(list)}</b>.</p>${noteHtml}${next.html}${receiptHtml(p.receipt)}`),
   };
 }
 

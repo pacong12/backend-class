@@ -10,19 +10,19 @@ const EARNING = { status: { in: ['PAID' as const, 'REFUNDED' as const] } };
 const ORDER_SELECT = {
   orderNo: true, status: true, total: true, createdAt: true, paidAt: true, affiliateCommission: true, couponId: true,
   bundle: { select: { title: true } },
-  items: { take: 1, select: { product: { select: { title: true } } } },
+  items: { take: 1, select: { product: { select: { title: true } }, otherProduct: { select: { title: true } } } },
 } as const;
 
 type OrderRow = {
   orderNo: string; status: string; total: number; createdAt: Date; paidAt: Date | null; affiliateCommission: number; couponId: string | null;
-  bundle: { title: string } | null; items: { product: { title: string } }[];
+  bundle: { title: string } | null; items: { product: { title: string } | null; otherProduct: { title: string } | null }[];
 };
 
 /** Tanpa data pembeli: kreator hanya melihat nomor order, nominal, komisi, dan apa yang terjual. */
 const orderView = ({ bundle, items, affiliateCommission, ...o }: OrderRow) => ({
   ...o,
   commission: affiliateCommission,
-  item: bundle ? { kind: 'BUNDLE' as const, title: bundle.title } : { kind: 'COURSE' as const, title: items[0]?.product.title ?? null },
+  item: bundle ? { kind: 'BUNDLE' as const, title: bundle.title } : items[0]?.otherProduct ? { kind: 'OTHER' as const, title: items[0].otherProduct.title } : { kind: 'COURSE' as const, title: items[0]?.product?.title ?? null },
 });
 
 /**

@@ -1,6 +1,6 @@
 import { PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, Max, ValidateIf, IsUrl } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, Max, ValidateIf, IsUrl } from 'class-validator';
 import { CouponScope, CouponType, OrderStatus } from '../generated/prisma/enums.js';
 import { PageQueryDto } from '../common/pagination.js';
 
@@ -38,7 +38,7 @@ export class CreateCouponDto {
 }
 export class UpdateCouponDto extends PartialType(CreateCouponDto) {}
 
-/** Paket bundel: minimal 2 paket dari kelas yang berbeda, harga tetap. */
+/** Paket bundel: minimal 2 isi (paket kelas dari kelas berbeda dan/atau produk lain), harga tetap. */
 export class CreateBundleDto {
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) @MaxLength(80) slug: string;
   @IsString() @MaxLength(120) title: string;
@@ -50,7 +50,9 @@ export class CreateBundleDto {
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsInt() @Min(0) position?: number;
   /** id ProductPlan; satu paket per kelas */
-  @IsArray() @ArrayMinSize(2) @ArrayMaxSize(20) @ArrayUnique() @IsUUID('all', { each: true }) planIds: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ArrayUnique() @IsUUID('all', { each: true }) planIds?: string[];
+  /** id OtherProduct (DOWNLOAD/SERVICE); total isi bundel (kelas + produk lain) minimal 2 */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ArrayUnique() @IsUUID('all', { each: true }) otherProductIds?: string[];
 }
 export class UpdateBundleDto extends PartialType(CreateBundleDto) {}
 

@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Param } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { CacheControl, PUBLIC_SHORT } from '../common/cache-control.js';
 import { Public } from '../common/decorators.js';
@@ -16,5 +16,11 @@ export class OtherProductsController {
   @Get()
   list() {
     return this.catalog.otherProducts();
+  }
+
+  /** Detail untuk halaman jual (kind, harga, daftar file); 404 bila tidak aktif / tidak punya slug */
+  @Get(':slug')
+  detail(@Param('slug') slug: string) {
+    return this.catalog.otherProduct(slug);
   }
 }

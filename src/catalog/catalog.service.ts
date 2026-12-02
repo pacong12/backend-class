@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { fileSize } from '../payments/order-item-view.js';
 import { LESSON_DURATION_SELECT, lessonDuration } from '../content/lesson-duration.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LESSON_MEDIA_SELECT, LessonThumbnails } from '../content/lesson-thumbnail.js';
@@ -47,8 +48,22 @@ export class CatalogService {
     return this.prisma.otherProduct.findMany({
       where: { isActive: true },
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-      select: { id: true, title: true, description: true, price: true, compareAtPrice: true, startsFrom: true, icon: true, href: true },
+      select: { id: true, kind: true, slug: true, title: true, description: true, coverUrl: true, price: true, compareAtPrice: true, startsFrom: true, icon: true, href: true },
     });
+  }
+
+  /** Detail satu produk lain untuk halaman jualnya (butuh slug); file DOWNLOAD hanya judul & ukuran, tanpa tautan unduh. */
+  async otherProduct(slug: string) {
+    const p = await this.prisma.otherProduct.findFirst({
+      where: { slug, isActive: true },
+      select: {
+        id: true, kind: true, slug: true, title: true, description: true, longDescription: true, coverUrl: true, price: true, compareAtPrice: true, startsFrom: true, icon: true, href: true,
+        files: { orderBy: { position: 'asc' }, select: { id: true, title: true, asset: { select: { sizeBytes: true } } } },
+      },
+    });
+    if (!p) throw new NotFoundException('Produk tidak ditemukan.');
+    const { files, ...rest } = p;
+    return { ...rest, files: files.map(({ asset, ...f }) => ({ ...f, sizeBytes: fileSize(asset) })) };
   }
 
   /** Daftar paket bundel aktif untuk katalog. */
@@ -72,6 +87,7 @@ export class CatalogService {
         slug: true, title: true, description: true, price: true, compareAtPrice: true, coverUrl: true,
         items: {
           select: {
+            otherProduct: { select: { slug: true, kind: true, title: true, description: true, coverUrl: true, icon: true, price: true, isActive: true } },
             plan: {
               select: {
                 code: true, name: true, tier: true, price: true, isActive: true,
@@ -90,11 +106,14 @@ export class CatalogService {
       },
     });
     return rows
-      .filter((b) => b.items.length && b.items.every((i) => i.plan.isActive && i.plan.product.isPublished))
+      .filter((b) => b.items.length && b.items.every((i) => (i.plan ? i.plan.isActive && i.plan.product.isPublished : !!i.otherProduct?.isActive && i.otherProduct.kind === 'DOWNLOAD')))
       .map(({ items, ...b }) => ({
         ...b,
-        items: items.map(({ plan: { isActive: _a, product: { isPublished: _p, ...product }, ...plan } }) => ({ product: this.bundleProduct(product), plan })),
-        worth: items.reduce((t, i) => t + i.plan.price, 0),
+        items: items.map(({ plan, otherProduct }) =>
+          plan
+            ? { kind: 'COURSE' as const, product: this.bundleProduct((({ isPublished: _p, ...p }) => p)(plan.product)), plan: (({ isActive: _a, product: _pr, ...p }) => p)(plan) }
+            : { kind: 'OTHER' as const, otherProduct: (({ isActive: _a, ...p }) => p)(otherProduct!) }),
+        worth: items.reduce((t, i) => t + (i.plan?.price ?? i.otherProduct?.price ?? 0), 0),
       }));
   }
 

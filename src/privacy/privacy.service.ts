@@ -49,7 +49,7 @@ export class PrivacyService {
       select: {
         orderNo: true, status: true, buyerEmail: true, buyerName: true, buyerPhone: true, subtotal: true, discount: true, total: true,
         createdAt: true, paidAt: true,
-        items: { select: { planCode: true, unitPrice: true, product: { select: { title: true } } } },
+        items: { select: { planCode: true, unitPrice: true, brief: true, fulfillment: true, deliveryNote: true, product: { select: { title: true } }, otherProduct: { select: { title: true, kind: true } } } },
         payments: { select: { method: true, amount: true, status: true, paidAt: true } },
       },
     });
@@ -92,6 +92,8 @@ export class PrivacyService {
       // Transaksi tetap ada (nominal, nomor, tanggal) tanpa identitas pembeli
       await tx.order.updateMany({ where: { id: { in: orderIds } }, data: { buyerEmail: anonymizedEmail(userId), buyerName: ANONYMIZED_NAME, buyerPhone: null } });
       await tx.payment.updateMany({ where: { orderId: { in: orderIds } }, data: { rawResponse: Prisma.DbNull, payUrl: null } });
+      // Brief & catatan hasil jasa ditulis bebas dan bisa memuat data pribadi
+      await tx.orderItem.updateMany({ where: { orderId: { in: orderIds } }, data: { brief: null, deliveryNote: null } });
       // Alasan refund ditulis bebas oleh admin dan bisa memuat nama pembeli
       await tx.refund.updateMany({ where: { orderId: { in: orderIds } }, data: { reason: '[dihapus: permintaan pemilik data]' } });
       if (invoices.length) {

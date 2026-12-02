@@ -16,6 +16,18 @@ export class ContentController {
     private readonly library: LibraryService,
   ) {}
 
+  /** "Produk saya": unduhan yang dimiliki + pesanan jasa (status & brief) */
+  @Get('auth/me/products')
+  myProducts(@CurrentUser() u: AuthUser) {
+    return this.content.myProducts(u);
+  }
+
+  /** Link unduhan berumur pendek (10 menit); 404 bila bukan pemilik aktif */
+  @Get('auth/me/products/:slug/files/:fileId/download')
+  otherProductFileLink(@CurrentUser() u: AuthUser, @Param('slug') slug: string, @Param('fileId', ParseUUIDPipe) fileId: string) {
+    return this.content.otherProductFileLink(u, slug, fileId);
+  }
+
   /** Kamus istilah kelas (sesuai tier), urut kategori */
   @Get('courses/:slug/glossary')
   glossary(@CurrentUser() u: AuthUser, @Param('slug') slug: string) {

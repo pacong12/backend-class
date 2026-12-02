@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { itemView } from '../payments/order-item-view.js';
 import type { AuthUser } from '../common/decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { UpdateProfileDto } from './auth.dto.js';
@@ -48,15 +49,15 @@ export class AccountService {
       take: 100,
       select: {
         orderNo: true, status: true, subtotal: true, discount: true, total: true, createdAt: true, paidAt: true, expiresAt: true,
-        items: { select: { planCode: true, unitPrice: true, product: { select: { slug: true, title: true } } } },
+        items: { select: { planCode: true, unitPrice: true, otherProductId: true, product: { select: { slug: true, title: true } }, otherProduct: { select: { slug: true, title: true, kind: true } } } },
         payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { payUrl: true, method: true, expiresAt: true } },
       },
     });
     const now = new Date();
-    return orders.map(({ payments, ...o }) => {
+    return orders.map(({ payments, items, ...o }) => {
       const p = payments[0];
       const canPay = o.status === 'PENDING' && !!p?.payUrl && (!p.expiresAt || p.expiresAt > now);
-      return { ...o, paymentMethod: p?.method ?? null, payUrl: canPay ? p.payUrl : null };
+      return { ...o, items: items.map(itemView), paymentMethod: p?.method ?? null, payUrl: canPay ? p.payUrl : null };
     });
   }
 }

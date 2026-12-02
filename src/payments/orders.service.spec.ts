@@ -1,6 +1,6 @@
-import { BadGatewayException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
-import { OrdersService } from './orders.service.js';
+import { OrdersService, splitPrice } from './orders.service.js';
 import { testPassword } from '../test-utils/passwords.js';
 import { decryptField, decryptJson } from '../common/field-crypto.js';
 
@@ -23,6 +23,7 @@ function setup(env: Record<string, string> = {}) {
     enrollment: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]), update: vi.fn() },
     orderItem: { findFirst: vi.fn().mockResolvedValue(null) },
     refund: { create: vi.fn() },
+    productPurchase: { upsert: vi.fn(), findMany: vi.fn().mockResolvedValue([]), update: vi.fn() },
     coupon: { update: vi.fn(), findUnique: vi.fn().mockResolvedValue(null) },
     auditLog: { create: vi.fn() },
   };
@@ -30,6 +31,8 @@ function setup(env: Record<string, string> = {}) {
     product: { findUnique: vi.fn().mockResolvedValue(product) },
     enrollment: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
     bundle: { findUnique: vi.fn() },
+    otherProduct: { findUnique: vi.fn() },
+    productPurchase: { findMany: vi.fn().mockResolvedValue([]) },
     // Yang sudah dibayar untuk kelas ini (batas potongan upgrade): bawaan = harga penuh paket standar
     orderItem: { findMany: vi.fn().mockResolvedValue([{ unitPrice: 150000, qty: 1, order: { subtotal: 150000, total: 150000 } }]) },
     coupon: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
@@ -788,5 +791,111 @@ describe('OrdersService.expireStaleOrders', () => {
     s.prisma.order.findMany.mockResolvedValue([]);
     await expect(s.service.expireStaleOrders()).resolves.toBe(0);
     expect(s.prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('Produk lain (DOWNLOAD / SERVICE / LINK)', () => {
+  const other = (over: Record<string, unknown> = {}) => ({ id: 'op1', slug: 'paket-sfx', kind: 'DOWNLOAD', title: 'Paket SFX', price: 80000, isActive: true, ...over });
+  const buy = { otherProductSlug: 'paket-sfx', buyerEmail: 'budi@contoh.com', buyerName: 'Budi' } as any;
+
+  it('beli langsung: item order hanya otherProductId, harga dari server', async () => {
+    const s = setup();
+    s.prisma.otherProduct.findUnique.mockResolvedValue(other());
+    await s.service.checkout(buy);
+    const data = s.prisma.order.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ subtotal: 80000, total: 80000 });
+    expect(data.items.create).toEqual([{ otherProductId: 'op1', unitPrice: 80000 }]);
+    expect(s.doku.createCheckout.mock.calls[0][0].lineItems).toEqual([{ name: 'Paket SFX', price: 80000, quantity: 1 }]);
+  });
+
+  it('LINK -> 400, tidak aktif / tidak ada -> 404', async () => {
+    const s = setup();
+    s.prisma.otherProduct.findUnique.mockResolvedValue(other({ kind: 'LINK' }));
+    await expect(s.service.checkout(buy)).rejects.toBeInstanceOf(BadRequestException);
+    s.prisma.otherProduct.findUnique.mockResolvedValue(other({ isActive: false }));
+    await expect(s.service.checkout(buy)).rejects.toBeInstanceOf(NotFoundException);
+    s.prisma.otherProduct.findUnique.mockResolvedValue(null);
+    await expect(s.service.publicQuote(buy)).rejects.toBeInstanceOf(NotFoundException);
+    expect(s.prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('DOWNLOAD yang sudah dimiliki -> 409; SERVICE boleh dibeli lagi', async () => {
+    const s = setup();
+    s.prisma.productPurchase.findMany.mockResolvedValue([{ otherProductId: 'op1' }]);
+    s.prisma.otherProduct.findUnique.mockResolvedValue(other());
+    await expect(s.service.checkout(buy)).rejects.toBeInstanceOf(ConflictException);
+    await expect(s.service.publicQuote(buy, 'budi@contoh.com')).rejects.toBeInstanceOf(ConflictException);
+    s.prisma.otherProduct.findUnique.mockResolvedValue(other({ kind: 'SERVICE', slug: 'jasa-edit' }));
+    await expect(s.service.checkout({ ...buy, otherProductSlug: 'jasa-edit' })).rejects.toBeInstanceOf(BadRequestException); // brief wajib
+    await expect(s.service.checkout({ ...buy, otherProductSlug: 'jasa-edit', brief: '  Edit vlog 10 menit  ' })).resolves.toMatchObject({ status: 'PENDING' });
+    expect(s.prisma.order.create.mock.calls[0][0].data.items.create).toEqual([{ otherProductId: 'op1', unitPrice: 80000, brief: 'Edit vlog 10 menit', fulfillment: 'NEW' }]);
+  });
+
+  it('quote publik produk lain', async () => {
+    const s = setup();
+    s.prisma.otherProduct.findUnique.mockResolvedValue(other());
+    await expect(s.service.publicQuote(buy)).resolves.toMatchObject({
+      otherProduct: { slug: 'paket-sfx', kind: 'DOWNLOAD' }, product: null, bundle: null, price: 80000, total: 80000,
+    });
+  });
+
+  it('bundel campuran: harga dibagi ke kelas dan produk lain, item order sesuai jenisnya', async () => {
+    const s = setup();
+    s.prisma.bundle.findUnique.mockResolvedValue({
+      id: 'b1', slug: 'paket', title: 'Paket', price: 200000, isActive: true,
+      items: [
+        { plan: { ...plan, productId: 'p1', product: { id: 'p1', slug: 'kelas', title: 'Kelas AI', isPublished: true } }, otherProduct: null },
+        { plan: null, otherProduct: other() },
+      ],
+    });
+    await s.service.checkout({ bundleSlug: 'paket', buyerEmail: 'budi@contoh.com', buyerName: 'Budi' } as any);
+    const items = s.prisma.order.create.mock.calls[0][0].data.items.create;
+    expect(items).toEqual([
+      { productId: 'p1', planId: 'plan-1', planCode: 'standar', tier: 1, unitPrice: 130434 },
+      { otherProductId: 'op1', unitPrice: 69566 },
+    ]);
+    expect(items.reduce((t: number, i: any) => t + i.unitPrice, 0)).toBe(200000);
+  });
+
+  it('bundel berisi LINK / produk nonaktif tidak bisa dibeli (404)', async () => {
+    const s = setup();
+    s.prisma.bundle.findUnique.mockResolvedValue({
+      id: 'b1', slug: 'paket', title: 'Paket', price: 1, isActive: true,
+      items: [{ plan: null, otherProduct: other({ kind: 'LINK' }) }, { plan: null, otherProduct: other({ id: 'op2' }) }],
+    });
+    await expect(s.service.checkout({ bundleSlug: 'paket', buyerEmail: 'a@b.co', buyerName: 'A' } as any)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('splitPrice: jumlah selalu tepat', () => {
+    const r = splitPrice([{ price: 100 }, { price: 50 }, { price: 33 }], 100);
+    expect(r.reduce((t, x) => t + x.unitPrice, 0)).toBe(100);
+  });
+
+  it('fulfill: membuat ProductPurchase, email memuat jasa', async () => {
+    const s = setup();
+    s.tx.order.findUniqueOrThrow.mockResolvedValue({
+      id: 'o1', orderNo: 'INV-1', userId: null, buyerEmail: 'budi@contoh.com', buyerName: 'Budi', buyerPhone: null, couponId: null,
+      subtotal: 280000, discount: 0, total: 280000, paidAt: new Date('2026-11-22T17:30:00Z'),
+      items: [
+        { productId: null, planCode: null, tier: null, otherProductId: 'op1', unitPrice: 80000, qty: 1, product: null, plan: null, otherProduct: { title: 'Paket SFX', kind: 'DOWNLOAD' } },
+        { productId: null, planCode: null, tier: null, otherProductId: 'op2', unitPrice: 200000, qty: 1, product: null, plan: null, otherProduct: { title: 'Jasa Edit', kind: 'SERVICE' } },
+      ],
+    });
+    await s.service.fulfill('o1', { method: 'QRIS' });
+    expect(s.tx.enrollment.upsert).not.toHaveBeenCalled();
+    // Hanya unduhan yang jadi kepemilikan; jasa dilacak lewat item order
+    expect(s.tx.productPurchase.upsert.mock.calls.map((c: any) => c[0].create)).toEqual([{ userId: 'new-user', otherProductId: 'op1', orderId: 'o1' }]);
+    expect(s.tx.productPurchase.upsert.mock.calls[0][0].update).toEqual({ status: 'ACTIVE', orderId: 'o1' });
+    expect(s.mail.send.mock.calls[0][1].text).toContain('Tim kami akan menghubungimu');
+  });
+
+  it('refund: kepemilikan dicabut, atau kembali ke order lunas lain berisi produk sama', async () => {
+    const s = setup();
+    s.tx.order.updateMany.mockResolvedValueOnce({ count: 1 });
+    s.tx.productPurchase.findMany.mockResolvedValue([{ id: 'pu1', userId: 'u1', otherProductId: 'op1' }, { id: 'pu2', userId: 'u1', otherProductId: 'op2' }]);
+    s.tx.orderItem.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ orderId: 'o-lain' });
+    await s.service.refund('o1', 'admin-1', { reason: 'batal' });
+    expect(s.tx.productPurchase.update).toHaveBeenCalledWith({ where: { id: 'pu1' }, data: { status: 'REVOKED' } });
+    expect(s.tx.productPurchase.update).toHaveBeenCalledWith({ where: { id: 'pu2' }, data: { status: 'ACTIVE', orderId: 'o-lain' } });
   });
 });

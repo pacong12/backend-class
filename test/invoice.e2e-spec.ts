@@ -32,7 +32,7 @@ describe('Invoice pesanan', () => {
       invoiceNo: order.orderNo, orderNo: order.orderNo, issuedAt: expect.any(String), status: 'PAID',
       seller: expect.objectContaining({ name: expect.any(String) }),
       buyer: { name: 'Pembeli Uji', email: email('inv-pembeli'), phone: '6281200000001' },
-      items: [{ title: 'Kelas invoice', planName: 'Pro', tier: 2, qty: 1, unitPrice: 250_000, amount: 250_000 }],
+      items: [{ kind: 'COURSE', title: 'Kelas invoice', planName: 'Pro', tier: 2, qty: 1, unitPrice: 250_000, amount: 250_000 }],
       subtotal: 250_000, discount: 0, coupon: null, total: 250_000, currency: 'IDR',
       payment: { method: 'VIRTUAL_ACCOUNT_BCA', paidAt: expect.any(String), invoiceNo: order.orderNo },
       refund: null,

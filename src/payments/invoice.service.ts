@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ANONYMIZED_NAME } from '../privacy/privacy.service.js';
 
 const INVOICE_INCLUDE = {
-  items: { select: { planCode: true, tier: true, qty: true, unitPrice: true, product: { select: { title: true } }, plan: { select: { name: true } } } },
+  items: { select: { planCode: true, tier: true, qty: true, unitPrice: true, product: { select: { title: true } }, plan: { select: { name: true } }, otherProduct: { select: { title: true, kind: true } } } },
   payments: { where: { status: 'SUCCESS' as const }, orderBy: { paidAt: 'desc' as const }, take: 1, select: { method: true, paidAt: true, invoiceNo: true } },
   coupon: { select: { code: true } },
   refund: { select: { amount: true, reason: true, createdAt: true } },
@@ -68,7 +68,7 @@ export class InvoiceService {
       buyer: anonymized
         ? { name: ANONYMIZED_NAME, email: null, phone: null }
         : { name: o.buyerName, email: o.buyerEmail, phone: decryptField(o.buyerPhone) ?? null },
-      items: o.items.map((i) => ({ title: i.product.title, planName: i.plan.name, tier: i.tier, qty: i.qty, unitPrice: i.unitPrice, amount: i.unitPrice * i.qty })),
+      items: o.items.map((i) => ({ kind: i.otherProduct ? ('OTHER' as const) : ('COURSE' as const), title: i.product?.title ?? i.otherProduct?.title ?? '', planName: i.plan?.name ?? (i.otherProduct?.kind === 'SERVICE' ? 'Jasa' : 'Unduhan'), tier: i.tier, qty: i.qty, unitPrice: i.unitPrice, amount: i.unitPrice * i.qty })),
       subtotal: o.subtotal,
       discount: o.discount,
       coupon: o.coupon ? { code: o.coupon.code } : null,
