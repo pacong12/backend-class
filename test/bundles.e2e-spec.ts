@@ -71,6 +71,38 @@ describe('Paket bundel ("Paket Pelajar")', () => {
     expect(order.total).toBe(250_000 - share);
   });
 
+  it('kupon upgrade khusus pembeli bundel: syarat dicek, disarankan ke member yang berhak', async () => {
+    const bundleId = (await t.prisma.bundle.findUniqueOrThrow({ where: { slug: slug('pelajar') } })).id;
+    const code = `${TAG.toUpperCase()}NAIK`;
+    // Syarat bundel hanya untuk kupon UPGRADE
+    await t.http().post('/api/admin/coupons').set(admin)
+      .send({ code: `${code}X`, type: 'FIXED', value: 100_000, requiresBundleId: bundleId }).expect(400);
+    const created = (await t.http().post('/api/admin/coupons').set(admin)
+      .send({ code, type: 'FIXED', value: 100_000, appliesTo: 'UPGRADE', requiresBundleId: bundleId }).expect(201)).body;
+    expect(created).toMatchObject({ appliesTo: 'UPGRADE', requiresBundleId: bundleId });
+
+    // Tidak berlaku untuk membeli bundel
+    await t.http().post('/api/checkout/quote').send({ bundleSlug: slug('pelajar'), couponCode: code }).expect(400);
+
+    // Pemilik Dasar yang membeli satuan (bukan dari bundel) tidak berhak
+    const own = (await t.http().post('/api/checkout').send({ productSlug: slug('bundel-a'), planCode: 'dasar', buyerEmail: email('biasa'), buyerName: 'B' }).expect(201)).body;
+    await notify(own.orderNo, 100_000).expect(200);
+    const res = await t.http().post('/api/checkout').send({ productSlug: slug('bundel-a'), planCode: 'pro', buyerEmail: email('biasa'), buyerName: 'B', couponCode: code }).expect(400);
+    expect(res.body.detail).toMatch(/khusus pembeli Paket Pelajar/);
+
+    // Pembeli bundel: kupon disarankan saat login, dan bisa dipakai
+    const siswa = await t.prisma.user.findUniqueOrThrow({ where: { email: email('siswa') } });
+    await t.prisma.user.update({ where: { id: siswa.id }, data: { passwordHash: (await t.prisma.user.findUniqueOrThrow({ where: { email: email('admin-bundel') } })).passwordHash } });
+    const token = (await t.http().post('/api/auth/login').send({ email: siswa.email, password: PASSWORD }).expect(200)).body.accessToken;
+    const share = (await t.prisma.orderItem.findFirstOrThrow({ where: { productId: a.product.id, order: { userId: siswa.id, status: 'PAID', bundleId } } })).unitPrice;
+    const quote = (await t.http().post('/api/checkout/quote').set({ Authorization: `Bearer ${token}` })
+      .send({ productSlug: slug('bundel-a'), planCode: 'pro' }).expect(200)).body;
+    expect(quote).toMatchObject({ upgrade: { credit: share }, total: 250_000 - share, upgradeCoupon: { code, discount: 100_000 } });
+    const order = (await t.http().post('/api/checkout')
+      .send({ productSlug: slug('bundel-a'), planCode: 'pro', buyerEmail: siswa.email, buyerName: 'Siswa', couponCode: code }).expect(201)).body;
+    expect(order.total).toBe(250_000 - share - 100_000);
+  });
+
   it('dashboard afiliasi: order bundel tercatat sebagai BUNDLE', async () => {
     const kreator = await createUser(t, 'kreator');
     await t.prisma.user.update({ where: { id: kreator.id }, data: { role: 'AFFILIATE' } });
