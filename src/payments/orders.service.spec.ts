@@ -23,7 +23,7 @@ function setup(env: Record<string, string> = {}) {
     enrollment: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]), update: vi.fn() },
     orderItem: { findFirst: vi.fn().mockResolvedValue(null) },
     refund: { create: vi.fn() },
-    coupon: { update: vi.fn() },
+    coupon: { update: vi.fn(), findUnique: vi.fn().mockResolvedValue(null) },
     auditLog: { create: vi.fn() },
   };
   const prisma = {
@@ -514,6 +514,27 @@ describe('OrdersService.reconcile & refund', () => {
     await s.service.refund('o1', 'admin-1', { reason: 'kompensasi', amount: 50000 });
     expect(s.tx.refund.create.mock.calls[1][0].data.amount).toBe(50000);
     await expect(s.service.refund('o1', 'admin-1', { reason: 'salah', amount: 999999 })).rejects.toThrow('melebihi total');
+  });
+
+  it('komisi afiliasi: dibekukan saat lunas, disesuaikan refund sebagian, refund penuh = 0', async () => {
+    const s = setup();
+    s.tx.order.findUniqueOrThrow.mockResolvedValue({
+      id: 'o1', orderNo: 'INV-1', userId: null, buyerEmail: 'budi@contoh.com', buyerName: 'Budi', buyerPhone: null, couponId: 'c-aff',
+      subtotal: 200000, discount: 0, total: 200000, paidAt: new Date('2026-11-22T17:30:00Z'),
+      items: [{ productId: 'p1', planCode: 'standar', tier: 1, unitPrice: 200000, qty: 1, product: { title: 'Kelas AI' }, plan: { name: 'Standar' } }],
+    });
+    s.tx.coupon.findUnique.mockResolvedValue({ affiliateUserId: 'aff-1', commissionPercent: 15 });
+    await s.service.fulfill('o1', { method: 'QRIS' });
+    expect(s.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { affiliateUserId: 'aff-1', affiliatePercent: 15, affiliateCommission: 30000 } });
+
+    const r = setup();
+    r.tx.order.findUniqueOrThrow.mockResolvedValue({ total: 200000, affiliatePercent: 15 });
+    await r.service.refund('o1', 'admin-1', { reason: 'sebagian', amount: 50000 });
+    expect(r.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { affiliateCommission: 22500 } });
+    const f = setup();
+    f.tx.order.findUniqueOrThrow.mockResolvedValue({ total: 200000, affiliatePercent: 15 });
+    await f.service.refund('o1', 'admin-1', { reason: 'penuh' });
+    expect(f.tx.order.update).toHaveBeenCalledWith({ where: { id: 'o1' }, data: { affiliateCommission: 0 } });
   });
 
   it('refund hanya untuk order PAID', async () => {

@@ -1,44 +1,61 @@
-import { Controller, Get } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, type AuthUser } from '../common/decorators.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { CurrentUser, Roles, type AuthUser } from '../common/decorators.js';
+import { AffiliateOrdersQuery, CreatePayoutDto } from './affiliate.dto.js';
+import { AffiliateService } from './affiliate.service.js';
 
 @ApiTags('Affiliate')
 @ApiBearerAuth()
 @Controller('affiliate')
 export class AffiliateController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly affiliate: AffiliateService) {}
 
-  /** Dashboard is scoped by the authenticated account; no user-supplied affiliate id is accepted. */
+  /** Dashboard kreator, dibatasi akun yang login (tidak menerima id afiliasi dari klien). */
   @Get('me')
-  async dashboard(@CurrentUser() user: AuthUser) {
-    const coupons = await this.prisma.coupon.findMany({
-      where: { affiliateUserId: user.id },
-      orderBy: { code: 'asc' },
-      select: {
-        id: true, code: true, affiliateName: true, commissionPercent: true, isActive: true,
-        orders: {
-          orderBy: { createdAt: 'desc' },
-          select: {
-            orderNo: true, status: true, total: true, createdAt: true, paidAt: true,
-            bundle: { select: { title: true } },
-            items: { take: 1, select: { product: { select: { title: true } } } },
-          },
-        },
-      },
-    });
-    return {
-      coupons: coupons.map(({ orders, ...coupon }) => ({
-        ...coupon,
-        paidCount: orders.filter((o) => o.status === 'PAID').length,
-        paidRevenue: orders.filter((o) => o.status === 'PAID').reduce((sum, o) => sum + o.total, 0),
-        commissionDue: orders.filter((o) => o.status === 'PAID').reduce((sum, o) => sum + Math.floor(o.total * coupon.commissionPercent / 100), 0),
-        // Yang terjual: satu kelas atau satu paket bundel
-        orders: orders.map(({ bundle, items, ...o }) => ({
-          ...o,
-          item: bundle ? { kind: 'BUNDLE' as const, title: bundle.title } : { kind: 'COURSE' as const, title: items[0]?.product.title ?? null },
-        })),
-      })),
-    };
+  dashboard(@CurrentUser() user: AuthUser) {
+    return this.affiliate.dashboard(user.id);
+  }
+
+  /** Semua order berkomisi, berhalaman (?page, ?pageSize, ?couponId) */
+  @Get('me/orders')
+  orders(@CurrentUser() user: AuthUser, @Query() q: AffiliateOrdersQuery) {
+    return this.affiliate.orders(user.id, q);
+  }
+
+  /** Riwayat pembayaran komisi ke kreator */
+  @Get('me/payouts')
+  payouts(@CurrentUser() user: AuthUser) {
+    return this.affiliate.payouts(user.id);
+  }
+}
+
+@ApiTags('Admin · afiliasi')
+@ApiBearerAuth()
+@Roles('SUPERADMIN')
+@Controller('admin')
+export class AdminAffiliateController {
+  constructor(private readonly affiliate: AffiliateService) {}
+
+  /** Akun afiliasi beserta komisi didapat, sudah dibayar, dan sisa yang harus dibayar */
+  @Get('affiliates')
+  affiliates() {
+    return this.affiliate.affiliates();
+  }
+
+  @Get('affiliates/:userId/payouts')
+  payouts(@Param('userId', ParseUUIDPipe) userId: string) {
+    return this.affiliate.payouts(userId);
+  }
+
+  /** Catat pembayaran komisi (per transfer); maksimal sebesar sisa saldo */
+  @Post('affiliates/:userId/payouts')
+  createPayout(@CurrentUser() u: AuthUser, @Param('userId', ParseUUIDPipe) userId: string, @Body() dto: CreatePayoutDto) {
+    return this.affiliate.createPayout(u, userId, dto);
+  }
+
+  @Delete('affiliate-payouts/:id')
+  @HttpCode(204)
+  async deletePayout(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.affiliate.deletePayout(u, id);
   }
 }

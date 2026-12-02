@@ -115,6 +115,10 @@ model User {
   brandProfiles     BrandProfile[]
   promptFavorites   PromptFavorite[]
   affiliateCoupons  Coupon[]            @relation("CouponAffiliate")
+  /// Order yang komisinya untuk akun afiliasi ini (dicatat saat lunas)
+  affiliateOrders   Order[]             @relation("OrderAffiliate")
+  affiliatePayouts  AffiliatePayout[]   @relation("PayoutAffiliate")
+  payoutsRecorded   AffiliatePayout[]   @relation("PayoutActor")
 }
 
 model Session {
@@ -604,30 +608,36 @@ model Coupon {
 }
 
 model Order {
-  id            String      @id @default(uuid())
-  orderNo       String      @unique
-  userId        String?
-  buyerEmail    String
-  buyerName     String
-  buyerPhone    String?
-  subtotal      Int
-  discount      Int         @default(0)
-  total         Int
-  currency      String      @default("IDR")
-  status        OrderStatus @default(PENDING)
-  couponId      String?
+  id                  String      @id @default(uuid())
+  orderNo             String      @unique
+  userId              String?
+  buyerEmail          String
+  buyerName           String
+  buyerPhone          String?
+  subtotal            Int
+  discount            Int         @default(0)
+  total               Int
+  currency            String      @default("IDR")
+  status              OrderStatus @default(PENDING)
+  couponId            String?
   /// Order dari paket bundel (item-nya tetap satu baris per kelas)
-  bundleId      String?
-  paidAt        DateTime?
-  expiresAt     DateTime?
+  bundleId            String?
+  /// Afiliasi penerima komisi, persen, dan komisi rupiah: dicatat saat lunas (tidak ikut berubah bila kupon diubah);
+  /// komisi = (total − refund) × persen, disesuaikan saat refund
+  affiliateUserId     String?
+  affiliatePercent    Int?
+  affiliateCommission Int         @default(0)
+  paidAt              DateTime?
+  expiresAt           DateTime?
   /// Hash SHA-256 token halaman bayar (diberikan ke pembeli saat checkout; membuka instruksi bayar tanpa login)
-  viewTokenHash String?     @unique
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  viewTokenHash       String?     @unique
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
 
   user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   coupon      Coupon?      @relation(fields: [couponId], references: [id], onDelete: SetNull)
   bundle      Bundle?      @relation(fields: [bundleId], references: [id], onDelete: SetNull)
+  affiliate   User?        @relation("OrderAffiliate", fields: [affiliateUserId], references: [id], onDelete: SetNull)
   items       OrderItem[]
   payments    Payment[]
   enrollments Enrollment[]
@@ -643,6 +653,25 @@ model Order {
   @@index([couponId, status])
   // Daftar order admin (terbaru dulu)
   @@index([createdAt])
+  // Dashboard afiliasi
+  @@index([affiliateUserId, status])
+}
+
+/// Pembayaran komisi ke afiliasi (per transfer). Saldo = komisi didapat − total pembayaran.
+model AffiliatePayout {
+  id              String   @id @default(uuid())
+  affiliateUserId String
+  amount          Int
+  paidAt          DateTime
+  /// Catatan bebas admin (mis. nomor transfer)
+  note            String?
+  actorId         String?
+  createdAt       DateTime @default(now())
+
+  affiliate User  @relation("PayoutAffiliate", fields: [affiliateUserId], references: [id], onDelete: Restrict)
+  actor     User? @relation("PayoutActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([affiliateUserId, paidAt])
 }
 
 model OrderItem {
