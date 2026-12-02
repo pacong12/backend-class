@@ -28,6 +28,7 @@
     "seed:library": "node --import tsx prisma/seed-library.ts",
     "seed:remotion": "node --import tsx prisma/seed-remotion.ts",
     "seed:studio-ai": "node --import tsx prisma/seed-studio-video-ai.ts",
+    "seed:course": "node --import tsx prisma/seed-course.ts",
     "data:encrypt": "node --import tsx prisma/encrypt-data.ts"
   },
   "dependencies": {
