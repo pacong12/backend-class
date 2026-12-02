@@ -9,7 +9,7 @@ const actor = { id: 'admin-1', email: 'admin@a.com', role: 'SUPERADMIN' as const
 
 function setup() {
   const prisma = {
-    order: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), aggregate: vi.fn().mockResolvedValue({ _sum: { total: null } }), findUnique: vi.fn() },
+    order: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), aggregate: vi.fn().mockResolvedValue({ _sum: { total: null } }), findUnique: vi.fn(), groupBy: vi.fn() },
     coupon: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(async ({ data }: any) => ({ id: 'c1', ...data })), update: vi.fn(async ({ data }: any) => ({ id: 'c1', ...data })), delete: vi.fn() },
     auditLog: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
   };
@@ -58,6 +58,20 @@ describe('AdminCommerceService', () => {
 
   describe('kupon', () => {
     const base = { code: 'HEMAT', type: 'PERCENT' as any, value: 20 };
+
+    it('menampilkan jumlah dan nilai order lunas per kode affiliate', async () => {
+      const { svc, prisma } = setup();
+      prisma.coupon.findMany.mockResolvedValue([
+        { id: 'c1', code: 'KREATOR', affiliateName: 'Kreator A' },
+        { id: 'c2', code: 'BARU', affiliateName: 'Kreator B' },
+      ]);
+      prisma.order.groupBy.mockResolvedValue([{ couponId: 'c1', _count: { _all: 2 }, _sum: { total: 180000 } }]);
+      expect(await svc.coupons()).toEqual([
+        { id: 'c1', code: 'KREATOR', affiliateName: 'Kreator A', usedCount: 2, paidRevenue: 180000 },
+        { id: 'c2', code: 'BARU', affiliateName: 'Kreator B', usedCount: 0, paidRevenue: 0 },
+      ]);
+      expect(prisma.order.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { couponId: { not: null }, status: 'PAID' } }));
+    });
 
     it('PERCENT lebih dari 100 ditolak saat dibuat', async () => {
       const s = setup();

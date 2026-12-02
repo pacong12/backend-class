@@ -17,6 +17,8 @@ export class ListOrdersQuery extends PageQueryDto {
 export class CreateCouponDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
   @Matches(/^[A-Z0-9_-]{3,50}$/) code: string;
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsOptional() @IsString() @MaxLength(100) affiliateName?: string | null;
   @IsEnum(CouponType) type: CouponType;
   /** PERCENT: 1–100 (dicek di controller), FIXED: rupiah */
   @IsInt() @Min(1) value: number;

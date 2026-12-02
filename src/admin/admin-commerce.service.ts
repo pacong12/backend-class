@@ -70,11 +70,23 @@ export class AdminCommerceService {
   // ───────── Kupon ─────────
   /** usedCount = jumlah order lunas yang memakai kupon (order yang di-refund tidak dihitung). */
   async coupons() {
-    const rows = await this.prisma.coupon.findMany({
-      orderBy: { code: 'asc' },
-      include: { product: { select: { slug: true, title: true } }, _count: { select: { orders: { where: { status: 'PAID' } } } } },
+    const [rows, paidOrders] = await Promise.all([
+      this.prisma.coupon.findMany({
+        orderBy: { code: 'asc' },
+        include: { product: { select: { slug: true, title: true } } },
+      }),
+      this.prisma.order.groupBy({
+        by: ['couponId'],
+        where: { couponId: { not: null }, status: 'PAID' },
+        _count: { _all: true },
+        _sum: { total: true },
+      }),
+    ]);
+    const totals = new Map(paidOrders.map((order) => [order.couponId, order]));
+    return rows.map((coupon) => {
+      const paid = totals.get(coupon.id);
+      return { ...coupon, usedCount: paid?._count._all ?? 0, paidRevenue: paid?._sum.total ?? 0 };
     });
-    return rows.map(({ _count, ...c }) => ({ ...c, usedCount: _count.orders }));
   }
 
   async createCoupon(actor: AuthUser, dto: D.CreateCouponDto) {

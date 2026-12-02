@@ -569,6 +569,7 @@ model ChecklistProgress {
 model Coupon {
   id         String     @id @default(uuid())
   code       String     @unique
+  affiliateName String?
   type       CouponType
   value      Int
   maxUses    Int?
