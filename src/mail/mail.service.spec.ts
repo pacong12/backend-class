@@ -104,6 +104,17 @@ describe('Template email', () => {
     expect(m.text).not.toContain('Diskon');
   });
 
+  it('produk lain: DOWNLOAD & SERVICE tampil, jasa menambah "Tim kami akan menghubungimu"', () => {
+    const items = [{ title: 'Paket SFX', price: 50000, kind: 'DOWNLOAD' as const }, { title: 'Jasa Edit', price: 200000, kind: 'SERVICE' as const }];
+    const m = accessGranted({ brand: 'B', name: 'Budi', receipt: receipt({ items }), loginUrl: 'https://k.id/masuk' });
+    expect(m.subject).toBe('Pembayaran diterima — produk digital: Paket SFX, Jasa Edit');
+    for (const out of [m.text, m.html]) expect(out).toContain('Tim kami akan menghubungimu');
+    expect(m.text).toContain('- Paket SFX: Rp');
+    expect(m.text).not.toContain('(paket');
+    const digitalOnly = accessGranted({ brand: 'B', name: 'Budi', receipt: receipt({ items: [items[0]] }), loginUrl: 'https://k.id/masuk' });
+    expect(digitalOnly.text).not.toContain('menghubungimu');
+  });
+
   it('dengan diskon: subtotal & potongan ditampilkan', () => {
     const m = accessGranted({ brand: 'B', name: 'Budi', receipt: receipt({ discount: 45000, total: 405000 }), loginUrl: 'https://k.id/masuk' });
     expect(m.text).toMatch(/Subtotal: Rp\s450\.000\nDiskon: -Rp\s45\.000\nTotal dibayar: Rp\s405\.000/);

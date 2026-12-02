@@ -7,7 +7,7 @@ import { AdminLibraryController } from './admin-library.controller.js';
 import { AdminLibraryService } from './admin-library.service.js';
 import { AdminMediaController } from './admin-media.controller.js';
 import { AdminMediaService } from './admin-media.service.js';
-import { AdminOtherProductsController } from './admin-other-products.controller.js';
+import { AdminOtherProductsController, AdminServiceOrdersController } from './admin-other-products.controller.js';
 import { AdminOtherProductsService } from './admin-other-products.service.js';
 import { AdminProductsController } from './admin-products.controller.js';
 import { AdminProductsService } from './admin-products.service.js';
@@ -25,6 +25,7 @@ import { AffiliateService } from '../affiliate/affiliate.service.js';
   controllers: [
     AdminProductsController,
     AdminOtherProductsController,
+    AdminServiceOrdersController,
     AdminCurriculumController,
     AdminMediaController,
     AdminLibraryController,

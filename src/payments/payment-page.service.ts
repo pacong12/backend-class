@@ -11,7 +11,7 @@ import { ownedOrdersWhere, type AuthUser } from '../common/decorators.js';
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 const ORDER_INCLUDE = {
   payments: { orderBy: { createdAt: 'asc' as const } },
-  items: { include: { product: { select: { title: true } }, plan: { select: { name: true, price: true } } } },
+  items: { include: { product: { select: { title: true } }, plan: { select: { name: true, price: true } }, otherProduct: { select: { title: true } } } },
   bundle: { select: { title: true } },
 } satisfies Prisma.OrderInclude;
 type LoadedOrder = Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
@@ -76,7 +76,9 @@ export class PaymentPageService {
           phone: decryptField(order.buyerPhone) ?? null,
           lineItems: order.bundle
             ? lineItemsFor('Bundel', { name: order.bundle.title }, order.subtotal, order.discount, order.total)
-            : lineItemsFor(item.product.title, item.plan, item.unitPrice, order.discount, order.total),
+            : item.plan
+              ? lineItemsFor(item.product!.title, item.plan, item.unitPrice, order.discount, order.total)
+              : lineItemsFor(item.otherProduct!.title, null, item.unitPrice, order.discount, order.total),
         },
         payment,
         Math.floor(remaining / 60_000),

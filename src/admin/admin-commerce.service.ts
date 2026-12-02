@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type * as D from './admin-commerce.dto.js';
 import { AdminWriter } from './admin-writer.service.js';
 import { decryptJson, decryptProps } from '../common/field-crypto.js';
+import { itemView } from '../payments/order-item-view.js';
 
 /** Order, kupon, dan audit log untuk panel admin. */
 @Injectable()
@@ -37,20 +38,21 @@ export class AdminCommerceService {
         where, orderBy: { createdAt: 'desc' }, skip: p.skip, take: p.take,
         select: {
           id: true, orderNo: true, buyerEmail: true, buyerName: true, total: true, discount: true, status: true, createdAt: true, paidAt: true,
-          items: { select: { planCode: true, product: { select: { title: true } } } },
+          items: { select: { planCode: true, otherProductId: true, product: { select: { title: true } }, otherProduct: { select: { title: true, kind: true } } } },
         },
       }),
       this.prisma.order.count({ where }),
       this.prisma.order.aggregate({ where: { ...where, status: 'PAID' }, _sum: { total: true } }),
     ]);
-    return { ...paged(items, total, p), paidRevenue: revenue._sum.total ?? 0 };
+    return { ...paged(items.map((o) => ({ ...o, items: o.items.map(itemView) })), total, p), paidRevenue: revenue._sum.total ?? 0 };
   }
 
   async order(id: string) {
     const order = await this.prisma.order.findUnique({
       where: { id },
       include: {
-        items: { include: { product: { select: { slug: true, title: true } } } },
+        items: { include: { product: { select: { slug: true, title: true } }, otherProduct: { select: { id: true, slug: true, title: true, kind: true } } } },
+        purchases: { select: { id: true, status: true, otherProductId: true } },
         payments: { orderBy: { createdAt: 'asc' } },
         enrollments: { select: { id: true, status: true, planCode: true, tier: true } },
         coupon: { select: { code: true, type: true, value: true } },
@@ -63,6 +65,7 @@ export class AdminCommerceService {
     const { viewTokenHash: _token, ...rest } = order;
     return {
       ...decryptProps(rest, 'buyerPhone'),
+      items: order.items.map(itemView),
       payments: order.payments.map((p) => ({ ...p, rawResponse: withoutHeaders(decryptJson(p.rawResponse)) })),
     };
   }
@@ -136,14 +139,22 @@ export class AdminCommerceService {
     const rows = await this.prisma.bundle.findMany({
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
       include: {
-        items: { include: { plan: { select: { id: true, code: true, name: true, tier: true, price: true, product: { select: { id: true, slug: true, title: true } } } } } },
+        items: {
+          include: {
+            plan: { select: { id: true, code: true, name: true, tier: true, price: true, product: { select: { id: true, slug: true, title: true } } } },
+            otherProduct: { select: { id: true, slug: true, kind: true, title: true, price: true } },
+          },
+        },
         _count: { select: { orders: { where: { status: 'PAID' } } } },
       },
     });
     return rows.map(({ _count, items, ...b }) => ({
       ...b,
-      plans: items.map((i) => i.plan),
-      worth: items.reduce((t, i) => t + i.plan.price, 0),
+      /** Kelas di dalam bundel (paketnya) */
+      plans: items.flatMap((i) => (i.plan ? [i.plan] : [])),
+      /** Produk lain (DOWNLOAD/SERVICE) di dalam bundel */
+      otherProducts: items.flatMap((i) => (i.otherProduct ? [i.otherProduct] : [])),
+      worth: items.reduce((t, i) => t + (i.plan?.price ?? i.otherProduct?.price ?? 0), 0),
       soldCount: _count.orders,
     }));
   }
@@ -155,21 +166,43 @@ export class AdminCommerceService {
     if (new Set(plans.map((p) => p.productId)).size !== plans.length) throw new BadRequestException('Satu kelas hanya boleh satu paket di dalam bundel.');
   }
 
+  /** Produk lain harus ada dan berjenis DOWNLOAD (jasa butuh brief saat checkout, belum didukung di bundel). */
+  private async assertBundleOthers(ids: string[]) {
+    const rows = await this.prisma.otherProduct.findMany({ where: { id: { in: ids } }, select: { id: true, kind: true } });
+    if (rows.length !== ids.length) throw new BadRequestException('Ada produk lain yang tidak ditemukan.');
+    if (rows.some((r) => r.kind !== 'DOWNLOAD')) throw new BadRequestException('Hanya produk unduhan (DOWNLOAD) yang boleh masuk bundel.');
+  }
+
+  private assertBundleSize(planIds: string[], otherIds: string[]) {
+    if (planIds.length + otherIds.length < 2) throw new BadRequestException('Bundel minimal berisi 2 item.');
+  }
+
   async createBundle(actor: AuthUser, dto: D.CreateBundleDto) {
-    await this.assertBundlePlans(dto.planIds);
-    const { planIds, ...data } = dto;
+    const { planIds = [], otherProductIds = [], ...data } = dto;
+    this.assertBundleSize(planIds, otherProductIds);
+    if (planIds.length) await this.assertBundlePlans(planIds);
+    if (otherProductIds.length) await this.assertBundleOthers(otherProductIds);
     return this.writer.save(actor, 'bundle.create', 'Bundle', () =>
-      this.prisma.bundle.create({ data: { ...data, items: { create: planIds.map((planId) => ({ planId })) } } }), { slug: dto.slug });
+      this.prisma.bundle.create({ data: { ...data, items: { create: bundleItems(planIds, otherProductIds) } } }), { slug: dto.slug });
   }
 
   async updateBundle(actor: AuthUser, id: string, dto: D.UpdateBundleDto) {
-    if (!(await this.prisma.bundle.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Paket bundel tidak ditemukan.');
-    if (dto.planIds) await this.assertBundlePlans(dto.planIds);
-    const { planIds, ...data } = dto;
+    const current = await this.prisma.bundle.findUnique({ where: { id }, select: { items: { select: { planId: true, otherProductId: true } } } });
+    if (!current) throw new NotFoundException('Paket bundel tidak ditemukan.');
+    const { planIds, otherProductIds, ...data } = dto;
+    const touchItems = planIds !== undefined || otherProductIds !== undefined;
+    // Yang tidak dikirim tetap seperti sekarang
+    const plans = planIds ?? current.items.flatMap((i) => (i.planId ? [i.planId] : []));
+    const others = otherProductIds ?? current.items.flatMap((i) => (i.otherProductId ? [i.otherProductId] : []));
+    if (touchItems) {
+      this.assertBundleSize(plans, others);
+      if (planIds?.length) await this.assertBundlePlans(planIds);
+      if (otherProductIds?.length) await this.assertBundleOthers(otherProductIds);
+    }
     return this.writer.save(actor, 'bundle.update', 'Bundle', () =>
       this.prisma.bundle.update({
         where: { id },
-        data: { ...data, ...(planIds ? { items: { deleteMany: {}, create: planIds.map((planId) => ({ planId })) } } : {}) },
+        data: { ...data, ...(touchItems ? { items: { deleteMany: {}, create: bundleItems(plans, others) } } : {}) },
       }), { changes: dto });
   }
 
@@ -215,3 +248,8 @@ function withoutHeaders(raw: unknown) {
   const { headers: _headers, ...rest } = raw as Record<string, unknown>;
   return rest;
 }
+
+const bundleItems = (planIds: string[], otherProductIds: string[]) => [
+  ...planIds.map((planId) => ({ planId })),
+  ...otherProductIds.map((otherProductId) => ({ otherProductId })),
+];

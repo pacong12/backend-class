@@ -30,6 +30,7 @@ export class MediaCleanupService {
         lessons: { none: {} },
         downloads: { none: {} },
         styleEntries: { none: {} },
+        otherProductFiles: { none: {} },
       },
       select: { id: true, ref: true },
       take: batch,
@@ -39,7 +40,7 @@ export class MediaCleanupService {
       if (await this.storage.exists(m.ref)) continue;
       // deleteMany + syarat ulang: media yang baru saja dipakai admin tidak ikut terhapus
       const r = await this.prisma.mediaAsset.deleteMany({
-        where: { id: m.id, lessons: { none: {} }, downloads: { none: {} }, styleEntries: { none: {} } },
+        where: { id: m.id, lessons: { none: {} }, downloads: { none: {} }, styleEntries: { none: {} }, otherProductFiles: { none: {} } },
       });
       if (r.count) {
         removed++;

@@ -29,22 +29,26 @@ const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
  * Baris tagihan untuk DOKU: jumlahnya harus sama dengan total. `price` = harga paket yang ditagihkan
  * (sudah dikurangi kredit upgrade, = OrderItem.unitPrice).
  */
-export const lineItemsFor = (title: string, plan: { name: string }, price: number, discount: number, total: number) =>
-  discount ? [{ name: `${title} ${plan.name} setelah diskon`, price: total, quantity: 1 }] : [{ name: `${title} ${plan.name}`, price, quantity: 1 }];
+export const lineItemsFor = (title: string, plan: { name: string } | null, price: number, discount: number, total: number) => {
+  const name = plan ? `${title} ${plan.name}` : title;
+  return discount ? [{ name: `${name} setelah diskon`, price: total, quantity: 1 }] : [{ name, price, quantity: 1 }];
+};
 
 /**
- * Harga bundel dibagi ke tiap kelas sebanding harga paket satuannya (untuk OrderItem.unitPrice,
+ * Harga bundel dibagi ke tiap isi (kelas atau produk lain) sebanding harga satuannya (untuk OrderItem.unitPrice,
  * invoice & refund). Sisa pembulatan masuk ke item terakhir, jadi jumlahnya selalu tepat.
  */
-export function splitPrice<P extends { price: number }>(plans: P[], total: number) {
-  const worth = plans.reduce((t, p) => t + p.price, 0) || 1;
+export function splitPrice<P extends { price: number }>(entries: P[], total: number) {
+  const worth = entries.reduce((t, p) => t + p.price, 0) || 1;
   let left = total;
-  return plans.map((plan, i) => {
-    const unitPrice = i === plans.length - 1 ? left : Math.floor((total * plan.price) / worth);
+  return entries.map((plan, i) => {
+    const unitPrice = i === entries.length - 1 ? left : Math.floor((total * plan.price) / worth);
     left -= unitPrice;
     return { plan, unitPrice };
   });
 }
+
+type OtherInfo = { id: string; slug: string | null; kind: 'LINK' | 'DOWNLOAD' | 'SERVICE'; title: string; price: number };
 
 /** Komisi afiliasi (rupiah, dibulatkan ke bawah) dari nominal yang tidak direfund. */
 export const commissionOf = (amount: number, percent: number) => Math.floor((Math.max(amount, 0) * percent) / 100);
@@ -165,6 +169,35 @@ export class OrdersService {
     return best;
   }
 
+  /** Produk lain yang dijual langsung: aktif dan bukan LINK (400). */
+  async quoteOther(dto: { otherProductSlug: string; couponCode?: string }) {
+    const other = await this.prisma.otherProduct.findUnique({ where: { slug: dto.otherProductSlug } });
+    if (!other || !other.isActive) throw new NotFoundException('Produk tidak tersedia.');
+    if (other.kind === 'LINK') throw new BadRequestException('Produk ini tidak dijual lewat checkout.');
+    const subtotal = other.price;
+    const coupon = dto.couponCode ? await this.validCoupon(dto.couponCode, null) : null;
+    if (coupon) await this.assertCouponScope(coupon, { upgrade: false, productId: null });
+    const discount = coupon ? couponDiscount(coupon, subtotal) : 0;
+    return { other, coupon, subtotal, discount, total: subtotal - discount };
+  }
+
+  /** DOWNLOAD yang sudah dimiliki tidak ditagih lagi (409); jasa boleh dibeli berulang. */
+  private async assertOtherNotOwned(other: OtherInfo, email: string) {
+    if (other.kind !== 'DOWNLOAD') return;
+    if ((await this.ownedOthers([other], email)).size) throw new ConflictException('Email ini sudah memiliki produk tersebut.');
+  }
+
+  /** Produk DOWNLOAD yang sudah dimiliki email ini (akses aktif), dari daftar produk lain. */
+  private async ownedOthers(others: OtherInfo[], email: string) {
+    const digital = others.filter((o) => o.kind === 'DOWNLOAD');
+    if (!digital.length) return new Set<string>();
+    const rows = await this.prisma.productPurchase.findMany({
+      where: { user: { email: email.trim().toLowerCase() }, status: 'ACTIVE', otherProductId: { in: digital.map((o) => o.id) } },
+      select: { otherProductId: true },
+    });
+    return new Set(rows.map((r) => r.otherProductId));
+  }
+
   /** Sudah punya akses aktif dengan tier setara/lebih tinggi → jangan ditawari/ditagih lagi (409). */
   private async assertNotOwned(productId: string, tier: number, email: string) {
     const existing = await this.prisma.enrollment.findFirst({
@@ -181,17 +214,27 @@ export class OrdersService {
   async quoteBundle(dto: { bundleSlug: string; couponCode?: string }) {
     const bundle = await this.prisma.bundle.findUnique({
       where: { slug: dto.bundleSlug },
-      include: { items: { include: { plan: { include: { product: { select: { id: true, slug: true, title: true, isPublished: true } } } } } } },
+      include: {
+        items: {
+          include: {
+            plan: { include: { product: { select: { id: true, slug: true, title: true, isPublished: true } } } },
+            otherProduct: true,
+          },
+        },
+      },
     });
-    if (!bundle || !bundle.isActive || !bundle.items.length || bundle.items.some((i) => !i.plan.isActive || !i.plan.product.isPublished)) {
+    const valid = (i: NonNullable<typeof bundle>['items'][number]) =>
+      i.plan ? i.plan.isActive && i.plan.product.isPublished : !!i.otherProduct && i.otherProduct.isActive && i.otherProduct.kind === 'DOWNLOAD';
+    if (!bundle || !bundle.isActive || !bundle.items.length || !bundle.items.every(valid)) {
       throw new NotFoundException('Paket bundel tidak tersedia.');
     }
-    const plans = bundle.items.map((i) => i.plan).sort((a, b) => a.product.title.localeCompare(b.product.title));
+    const plans = bundle.items.flatMap((i) => (i.plan ? [i.plan] : [])).sort((a, b) => a.product.title.localeCompare(b.product.title));
+    const others = bundle.items.flatMap((i) => (i.otherProduct ? [i.otherProduct] : [])).sort((a, b) => a.title.localeCompare(b.title));
     const subtotal = bundle.price;
     const coupon = dto.couponCode ? await this.validCoupon(dto.couponCode, null) : null;
     if (coupon) await this.assertCouponScope(coupon, { upgrade: false, productId: null });
     const discount = coupon ? couponDiscount(coupon, subtotal) : 0;
-    return { bundle, plans, coupon, subtotal, discount, total: subtotal - discount };
+    return { bundle, plans, others, coupon, subtotal, discount, total: subtotal - discount };
   }
 
   /** Kelas di bundel yang sudah dimiliki email ini dengan tier setara/lebih tinggi */
@@ -207,22 +250,32 @@ export class OrdersService {
   }
 
   /** Versi publik dari quote(): hanya data yang boleh dilihat calon pembeli. */
-  async publicQuote(dto: { productSlug?: string; planCode?: string; bundleSlug?: string; couponCode?: string }, buyerEmail?: string) {
+  async publicQuote(dto: { productSlug?: string; planCode?: string; bundleSlug?: string; otherProductSlug?: string; couponCode?: string }, buyerEmail?: string) {
     if (dto.bundleSlug) {
       const b = await this.quoteBundle({ bundleSlug: dto.bundleSlug, couponCode: dto.couponCode });
       const owned = buyerEmail ? await this.ownedInBundle(b.plans, buyerEmail) : new Set<string>();
+      const ownedOther = buyerEmail ? await this.ownedOthers(b.others, buyerEmail) : new Set<string>();
       return {
         product: null,
         plan: null,
         bundle: {
           slug: b.bundle.slug,
           title: b.bundle.title,
-          items: b.plans.map((p) => ({
-            product: { slug: p.product.slug, title: p.product.title },
-            plan: { code: p.code, name: p.name, tier: p.tier, price: p.price },
-            /** Pembeli yang login sudah punya kelas ini (tier setara/lebih tinggi) */
-            owned: owned.has(p.productId),
-          })),
+          items: [
+            ...b.plans.map((p) => ({
+              kind: 'COURSE' as const,
+              product: { slug: p.product.slug, title: p.product.title },
+              plan: { code: p.code, name: p.name, tier: p.tier, price: p.price },
+              /** Pembeli yang login sudah punya kelas ini (tier setara/lebih tinggi) */
+              owned: owned.has(p.productId),
+            })),
+            ...b.others.map((o) => ({
+              kind: 'OTHER' as const,
+              otherProduct: { slug: o.slug, title: o.title, kind: o.kind, price: o.price },
+              /** Hanya DOWNLOAD yang bisa "dimiliki"; jasa selalu bisa dibeli lagi */
+              owned: ownedOther.has(o.id),
+            })),
+          ],
         },
         coupon: b.coupon ? { code: b.coupon.code, type: b.coupon.type, value: b.coupon.value } : null,
         upgrade: null,
@@ -230,6 +283,21 @@ export class OrdersService {
         subtotal: b.subtotal,
         discount: b.discount,
         total: b.total,
+        currency: 'IDR',
+      };
+    }
+    if (dto.otherProductSlug) {
+      const q = await this.quoteOther({ otherProductSlug: dto.otherProductSlug, couponCode: dto.couponCode });
+      if (buyerEmail) await this.assertOtherNotOwned(q.other, buyerEmail);
+      return {
+        bundle: null, product: null, plan: null,
+        otherProduct: { slug: q.other.slug, title: q.other.title, kind: q.other.kind },
+        coupon: q.coupon ? { code: q.coupon.code, type: q.coupon.type, value: q.coupon.value } : null,
+        upgrade: null,
+        price: q.other.price,
+        subtotal: q.subtotal,
+        discount: q.discount,
+        total: q.total,
         currency: 'IDR',
       };
     }
@@ -260,13 +328,35 @@ export class OrdersService {
     if (dto.bundleSlug) {
       const b = await this.quoteBundle({ bundleSlug: dto.bundleSlug, couponCode: dto.couponCode });
       const owned = await this.ownedInBundle(b.plans, email);
-      if (owned.size === b.plans.length) throw new ConflictException('Email ini sudah punya semua kelas di bundel ini.');
+      const ownedOther = await this.ownedOthers(b.others, email);
+      // Jasa tidak pernah "dimiliki": bundel berisi jasa selalu bisa dibeli
+      if (owned.size === b.plans.length && b.others.every((o) => ownedOther.has(o.id))) {
+        throw new ConflictException('Email ini sudah punya semua isi bundel ini.');
+      }
+      const parts = [
+        ...b.plans.map((plan) => ({ price: plan.price, plan, other: null as OtherInfo | null })),
+        ...b.others.map((other) => ({ price: other.price, plan: null, other })),
+      ];
       return this.placeOrder(dto, email, method, {
         subtotal: b.subtotal, discount: b.discount, total: b.total, couponId: b.coupon?.id, bundleId: b.bundle.id,
-        items: splitPrice(b.plans, b.subtotal).map(({ plan, unitPrice }) => ({
-          productId: plan.productId, planId: plan.id, planCode: plan.code, tier: plan.tier, unitPrice,
-        })),
+        items: splitPrice(parts, b.subtotal).map(({ plan: part, unitPrice }) =>
+          part.plan
+            ? { productId: part.plan.productId, planId: part.plan.id, planCode: part.plan.code, tier: part.plan.tier, unitPrice }
+            : { otherProductId: part.other!.id, unitPrice }),
         lineItems: lineItemsFor('Bundel', { name: b.bundle.title }, b.subtotal, b.discount, b.total),
+      });
+    }
+
+    if (dto.otherProductSlug) {
+      const q = await this.quoteOther({ otherProductSlug: dto.otherProductSlug, couponCode: dto.couponCode });
+      await this.assertOtherNotOwned(q.other, email);
+      // Jasa: permintaan pembeli wajib (dikerjakan admin manual); produk lain mengabaikannya
+      const brief = q.other.kind === 'SERVICE' ? dto.brief?.trim() : undefined;
+      if (q.other.kind === 'SERVICE' && !brief) throw new BadRequestException('Tuliskan kebutuhanmu (brief) untuk pesanan jasa.');
+      return this.placeOrder(dto, email, method, {
+        subtotal: q.subtotal, discount: q.discount, total: q.total, couponId: q.coupon?.id,
+        items: [{ otherProductId: q.other.id, unitPrice: q.subtotal, ...(brief ? { brief, fulfillment: 'NEW' as const } : {}) }],
+        lineItems: lineItemsFor(q.other.title, null, q.subtotal, q.discount, q.total),
       });
     }
 
@@ -288,7 +378,7 @@ export class OrdersService {
     method: string | undefined,
     o: {
       subtotal: number; discount: number; total: number; couponId?: string; bundleId?: string;
-      items: { productId: string; planId: string; planCode: string; tier: number; unitPrice: number }[];
+      items: ({ productId: string; planId: string; planCode: string; tier: number; unitPrice: number } | { otherProductId: string; unitPrice: number; brief?: string; fulfillment?: 'NEW' })[];
       lineItems: { name: string; price: number; quantity: number }[];
     },
   ) {
@@ -491,7 +581,7 @@ export class OrdersService {
       });
       if (claimed.count === 0) return null;
 
-      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { product: true, plan: true } } } });
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { product: true, plan: true, otherProduct: true } } } });
       // Komisi afiliasi dicatat saat lunas: afiliasi & persen kupon saat ini dibekukan di order
       const aff = order.couponId ? await tx.coupon.findUnique({ where: { id: order.couponId }, select: { affiliateUserId: true, commissionPercent: true } }) : null;
       if (aff?.affiliateUserId) {
@@ -533,6 +623,18 @@ export class OrdersService {
       if (!order.userId) await tx.order.update({ where: { id: orderId }, data: { userId: user.id } });
 
       for (const item of order.items) {
+        if (item.otherProductId) {
+          // Jasa dilacak lewat item order (status pengerjaan), bukan kepemilikan; boleh dibeli berulang
+          if (item.otherProduct?.kind === 'SERVICE') continue;
+          // Download: kepemilikan baru atau dipulihkan (beli ulang setelah refund)
+          await tx.productPurchase.upsert({
+            where: { userId_otherProductId: { userId: user.id, otherProductId: item.otherProductId } },
+            create: { userId: user.id, otherProductId: item.otherProductId, orderId },
+            update: { status: 'ACTIVE', orderId },
+          });
+          continue;
+        }
+        if (!item.productId || !item.planCode || item.tier === null) continue;
         const current = await tx.enrollment.findUnique({ where: { userId_productId: { userId: user.id, productId: item.productId } } });
         const keepHigher = current?.status === 'ACTIVE' && current.tier > item.tier;
         await tx.enrollment.upsert({
@@ -554,7 +656,10 @@ export class OrdersService {
       name: user.name,
       receipt: {
         orderNo: order.orderNo,
-        items: order.items.map((i) => ({ title: i.product.title, plan: i.plan.name, price: i.unitPrice * i.qty })),
+        items: order.items.map((i) =>
+          i.otherProduct
+            ? { title: i.otherProduct.title, kind: i.otherProduct.kind === 'SERVICE' ? ('SERVICE' as const) : ('DOWNLOAD' as const), price: i.unitPrice * i.qty }
+            : { title: i.product!.title, plan: i.plan!.name, price: i.unitPrice * i.qty }),
         subtotal: order.subtotal,
         discount: order.discount,
         total: order.total,
@@ -564,6 +669,7 @@ export class OrdersService {
       },
       setPasswordUrl,
       loginUrl: `${appUrl}/masuk`,
+      productsUrl: `${appUrl}/produk-saya`,
     }));
     return true;
   }
@@ -624,10 +730,20 @@ export class OrdersService {
         });
         await tx.enrollment.update({
           where: { id: e.id },
-          data: previous
+          data: previous?.planCode && previous.tier !== null
             ? { status: 'ACTIVE', planCode: previous.planCode, tier: previous.tier, orderId: previous.orderId }
             : { status: 'REVOKED' },
         });
+      }
+      // Produk lain dari order ini: kembali ke order lunas lain berisi produk sama (mis. jasa dibeli dua kali); bila tidak ada, dicabut
+      const purchases = await tx.productPurchase.findMany({ where: { orderId }, select: { id: true, userId: true, otherProductId: true } });
+      for (const pu of purchases) {
+        const previous = await tx.orderItem.findFirst({
+          where: { otherProductId: pu.otherProductId, orderId: { not: orderId }, order: { userId: pu.userId, status: 'PAID' } },
+          orderBy: { order: { paidAt: 'desc' } },
+          select: { orderId: true },
+        });
+        await tx.productPurchase.update({ where: { id: pu.id }, data: previous ? { status: 'ACTIVE', orderId: previous.orderId } : { status: 'REVOKED' } });
       }
       await tx.auditLog.create({ data: { actorId, action: 'order.refund', targetType: 'Order', targetId: orderId, meta: { amount, reason: dto.reason.trim() } } });
       return true;

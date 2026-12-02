@@ -25,7 +25,7 @@ describe('AdminCommerceService', () => {
   describe('orders', () => {
     it('detail order tanpa viewTokenHash dan header tanda tangan DOKU', async () => {
       const { svc, prisma } = setup();
-      prisma.order.findUnique.mockResolvedValue({ id: 'o1', buyerPhone: null, viewTokenHash: 'abc', payments: [{ id: 'p1', rawResponse: { headers: { signature: 'HMACSHA256=x' }, response: { ok: 1 } } }] });
+      prisma.order.findUnique.mockResolvedValue({ id: 'o1', buyerPhone: null, viewTokenHash: 'abc', items: [], payments: [{ id: 'p1', rawResponse: { headers: { signature: 'HMACSHA256=x' }, response: { ok: 1 } } }] });
       const o: any = await svc.order('o1');
       expect(o).not.toHaveProperty('viewTokenHash');
       expect(o.payments[0].rawResponse).toEqual({ response: { ok: 1 } });
