@@ -10,6 +10,8 @@ export class ListOrdersQuery extends PageQueryDto {
   /** Cari di nomor order, email, atau nama pembeli */
   @IsOptional() @IsString() @MaxLength(100) search?: string;
   @IsOptional() @IsUUID() productId?: string;
+  /** Hanya order yang terjual lewat afiliasi ini */
+  @IsOptional() @IsUUID() affiliateUserId?: string;
   @IsOptional() @Type(() => Date) @IsDate() from?: Date;
   @IsOptional() @Type(() => Date) @IsDate() to?: Date;
 }

@@ -51,6 +51,9 @@ export function splitPrice<P extends { price: number }>(entries: P[], total: num
 type OtherInfo = { id: string; slug: string | null; kind: 'LINK' | 'DOWNLOAD' | 'SERVICE'; title: string; price: number };
 
 /** Komisi afiliasi (rupiah, dibulatkan ke bawah) dari nominal yang tidak direfund. */
+const SELF_COUPON = 'Kupon ini tidak bisa dipakai oleh pemiliknya.';
+const affiliateOf = (c?: { affiliateUserId: string | null; commissionPercent: number } | null) =>
+  c?.affiliateUserId ? { userId: c.affiliateUserId, percent: c.commissionPercent } : undefined;
 export const commissionOf = (amount: number, percent: number) => Math.floor((Math.max(amount, 0) * percent) / 100);
 
 /** Potongan kupon untuk subtotal (persen dibulatkan ke bawah, maksimal sebesar subtotal). */
@@ -87,6 +90,10 @@ export class OrdersService {
     const subtotal = plan.price - (upgrade?.credit ?? 0);
     const coupon = dto.couponCode ? await this.validCoupon(dto.couponCode, product.id) : null;
     if (coupon) await this.assertCouponScope(coupon, { upgrade: !!upgrade, productId: product.id, buyerEmail });
+    if (coupon?.affiliateUserId && buyerEmail) {
+      const self = await this.prisma.user.findUnique({ where: { email: buyerEmail.trim().toLowerCase() }, select: { id: true } });
+      if (self?.id === coupon.affiliateUserId) throw new BadRequestException(SELF_COUPON);
+    }
     const discount = coupon ? couponDiscount(coupon, subtotal) : 0;
     return { product, plan, upgrade, coupon, subtotal, discount, total: subtotal - discount };
   }
@@ -338,7 +345,7 @@ export class OrdersService {
         ...b.others.map((other) => ({ price: other.price, plan: null, other })),
       ];
       return this.placeOrder(dto, email, method, {
-        subtotal: b.subtotal, discount: b.discount, total: b.total, couponId: b.coupon?.id, bundleId: b.bundle.id,
+        subtotal: b.subtotal, discount: b.discount, total: b.total, couponId: b.coupon?.id, bundleId: b.bundle.id, affiliate: affiliateOf(b.coupon),
         items: splitPrice(parts, b.subtotal).map(({ plan: part, unitPrice }) =>
           part.plan
             ? { productId: part.plan.productId, planId: part.plan.id, planCode: part.plan.code, tier: part.plan.tier, unitPrice }
@@ -354,7 +361,7 @@ export class OrdersService {
       const brief = q.other.kind === 'SERVICE' ? dto.brief?.trim() : undefined;
       if (q.other.kind === 'SERVICE' && !brief) throw new BadRequestException('Tuliskan kebutuhanmu (brief) untuk pesanan jasa.');
       return this.placeOrder(dto, email, method, {
-        subtotal: q.subtotal, discount: q.discount, total: q.total, couponId: q.coupon?.id,
+        subtotal: q.subtotal, discount: q.discount, total: q.total, couponId: q.coupon?.id, affiliate: affiliateOf(q.coupon),
         items: [{ otherProductId: q.other.id, unitPrice: q.subtotal, ...(brief ? { brief, fulfillment: 'NEW' as const } : {}) }],
         lineItems: lineItemsFor(q.other.title, null, q.subtotal, q.discount, q.total),
       });
@@ -365,7 +372,7 @@ export class OrdersService {
     await this.assertNotOwned(product.id, plan.tier, email);
 
     return this.placeOrder(dto, email, method, {
-      subtotal, discount, total, couponId: coupon?.id,
+      subtotal, discount, total, couponId: coupon?.id, affiliate: affiliateOf(coupon),
       items: [{ productId: product.id, planId: plan.id, planCode: plan.code, tier: plan.tier, unitPrice: subtotal }],
       lineItems: lineItemsFor(product.title, plan, subtotal, discount, total),
     });
@@ -378,6 +385,7 @@ export class OrdersService {
     method: string | undefined,
     o: {
       subtotal: number; discount: number; total: number; couponId?: string; bundleId?: string;
+      affiliate?: { userId: string; percent: number };
       items: ({ productId: string; planId: string; planCode: string; tier: number; unitPrice: number } | { otherProductId: string; unitPrice: number; brief?: string; fulfillment?: 'NEW' })[];
       lineItems: { name: string; price: number; quantity: number }[];
     },
@@ -388,11 +396,12 @@ export class OrdersService {
     // Rahasia halaman bayar: membuka instruksi bayar / ganti metode tanpa login (hanya hash yang disimpan)
     const viewToken = randomBytes(24).toString('base64url');
     const user = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (user && o.affiliate?.userId === user.id) throw new BadRequestException(SELF_COUPON);
 
     const order = await this.prisma.order.create({
       data: {
         orderNo, userId: user?.id, buyerEmail: email, buyerName: dto.buyerName.trim(), buyerPhone: encryptField(dto.buyerPhone),
-        subtotal, discount, total, couponId: o.couponId, bundleId: o.bundleId, expiresAt, viewTokenHash: sha256(viewToken),
+        subtotal, discount, total, couponId: o.couponId, bundleId: o.bundleId, affiliateUserId: o.affiliate?.userId, affiliatePercent: o.affiliate?.percent, expiresAt, viewTokenHash: sha256(viewToken),
         items: { create: o.items },
         payments: { create: { invoiceNo: orderNo, amount: total, expiresAt, method } },
       },
@@ -582,14 +591,6 @@ export class OrdersService {
       if (claimed.count === 0) return null;
 
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { product: true, plan: true, otherProduct: true } } } });
-      // Komisi afiliasi dicatat saat lunas: afiliasi & persen kupon saat ini dibekukan di order
-      const aff = order.couponId ? await tx.coupon.findUnique({ where: { id: order.couponId }, select: { affiliateUserId: true, commissionPercent: true } }) : null;
-      if (aff?.affiliateUserId) {
-        await tx.order.update({
-          where: { id: orderId },
-          data: { affiliateUserId: aff.affiliateUserId, affiliatePercent: aff.commissionPercent, affiliateCommission: commissionOf(order.total, aff.commissionPercent) },
-        });
-      }
       const paidData = { status: 'SUCCESS' as const, paidAt: now, method: info.method, ...(info.raw ? { rawResponse: encryptJson(info.raw) } : {}) };
       if (info.invoiceNo) {
         // Hanya invoice yang benar-benar dibayar yang lunas; percobaan lain (pembeli ganti metode) ditutup
@@ -621,6 +622,11 @@ export class OrdersService {
         isNewUser = true;
       }
       if (!order.userId) await tx.order.update({ where: { id: orderId }, data: { userId: user.id } });
+      // Komisi dari persen yang dibekukan saat order dibuat; pembeli = afiliasinya sendiri tidak berkomisi
+      if (order.affiliateUserId && typeof order.affiliatePercent === 'number') {
+        const commission = user.id === order.affiliateUserId ? 0 : commissionOf(order.total, order.affiliatePercent);
+        await tx.order.update({ where: { id: orderId }, data: { affiliateCommission: commission } });
+      }
 
       for (const item of order.items) {
         if (item.otherProductId) {

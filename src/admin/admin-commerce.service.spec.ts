@@ -44,6 +44,15 @@ describe('AdminCommerceService', () => {
       expect(res.paidRevenue).toBe(250000);
     });
 
+    it('filter affiliateUserId dan field afiliasi ikut dipilih', async () => {
+      const s = setup();
+      await s.svc.orders({ affiliateUserId: 'a1' });
+      const arg = s.prisma.order.findMany.mock.calls[0][0];
+      expect(arg.where.affiliateUserId).toBe('a1');
+      expect(arg.select.affiliate).toEqual({ select: { id: true, name: true, email: true } });
+      expect(arg.select.affiliateCommission).toBe(true);
+    });
+
     it('omzet 0 bila belum ada order PAID', async () => {
       const s = setup();
       await expect(s.svc.orders({})).resolves.toMatchObject({ paidRevenue: 0, total: 0 });
