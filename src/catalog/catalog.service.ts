@@ -51,10 +51,22 @@ export class CatalogService {
     });
   }
 
-  /** Paket bundel aktif yang semua isinya bisa dibeli: isi, harga, dan nilai satuannya (worth). */
+  /** Daftar paket bundel aktif untuk katalog. */
   async bundles() {
+    return this.findBundles({ isActive: true });
+  }
+
+  /** Detail satu paket bundel untuk halaman jualannya (mis. "Paket Pelajar"); 404 bila tidak aktif/tidak bisa dibeli. */
+  async bundle(slug: string) {
+    const [b] = await this.findBundles({ slug, isActive: true });
+    if (!b) throw new NotFoundException('Paket bundel tidak ditemukan.');
+    return b;
+  }
+
+  /** Bundel yang semua isinya bisa dibeli: isi, harga, dan nilai satuannya (worth). */
+  private async findBundles(where: { isActive: true; slug?: string }) {
     const rows = await this.prisma.bundle.findMany({
-      where: { isActive: true },
+      where,
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
       select: {
         slug: true, title: true, description: true, price: true, compareAtPrice: true,

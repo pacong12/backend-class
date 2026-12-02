@@ -132,6 +132,7 @@ export async function cleanup(t: TestApp) {
   await p.order.deleteMany({ where: { OR: [{ buyerEmail: { endsWith: `${TAG}@e2e.test` } }, { items: { some: { product: { slug: { startsWith: TAG } } } } }] } });
   await p.user.deleteMany({ where: { email: { contains: TAG } } });
   await p.coupon.deleteMany({ where: { code: { startsWith: TAG.toUpperCase() } } });
+  await p.bundle.deleteMany({ where: { slug: { startsWith: TAG } } });
   await p.product.deleteMany({ where: { slug: { startsWith: TAG } } });
   await p.loginThrottle.deleteMany({ where: { key: { contains: TAG } } });
 }
