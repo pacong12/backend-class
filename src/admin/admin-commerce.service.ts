@@ -70,16 +70,29 @@ export class AdminCommerceService {
   // ───────── Kupon ─────────
   /** usedCount = jumlah order lunas yang memakai kupon (order yang di-refund tidak dihitung). */
   async coupons() {
-    const rows = await this.prisma.coupon.findMany({
-      orderBy: { code: 'asc' },
-      include: { product: { select: { slug: true, title: true } }, _count: { select: { orders: { where: { status: 'PAID' } } } } },
+    const [rows, paidOrders] = await Promise.all([
+      this.prisma.coupon.findMany({
+        orderBy: { code: 'asc' },
+        include: { product: { select: { slug: true, title: true } } },
+      }),
+      this.prisma.order.groupBy({
+        by: ['couponId'],
+        where: { couponId: { not: null }, status: 'PAID' },
+        _count: { _all: true },
+        _sum: { total: true },
+      }),
+    ]);
+    const totals = new Map(paidOrders.map((order) => [order.couponId, order]));
+    return rows.map((coupon) => {
+      const paid = totals.get(coupon.id);
+      return { ...coupon, usedCount: paid?._count._all ?? 0, paidRevenue: paid?._sum.total ?? 0 };
     });
-    return rows.map(({ _count, ...c }) => ({ ...c, usedCount: _count.orders }));
   }
 
   async createCoupon(actor: AuthUser, dto: D.CreateCouponDto) {
     assertCouponValue(dto.type, dto.value);
     assertWindow(dto.validFrom, dto.validUntil);
+    await this.assertAffiliate(dto.affiliateUserId);
     return this.writer.save(actor, 'coupon.create', 'Coupon', () => this.prisma.coupon.create({ data: dto }), { code: dto.code });
   }
 
@@ -89,7 +102,14 @@ export class AdminCommerceService {
     if (!current) throw new NotFoundException('Kupon tidak ditemukan.');
     assertCouponValue(dto.type ?? current.type, dto.value ?? current.value);
     assertWindow(dto.validFrom !== undefined ? dto.validFrom : current.validFrom, dto.validUntil !== undefined ? dto.validUntil : current.validUntil);
+    await this.assertAffiliate(dto.affiliateUserId);
     return this.writer.save(actor, 'coupon.update', 'Coupon', () => this.prisma.coupon.update({ where: { id }, data: dto }), { changes: dto });
+  }
+
+  private async assertAffiliate(userId?: string | null) {
+    if (!userId) return;
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    if (!user || user.role !== 'AFFILIATE') throw new BadRequestException('Akun yang dipilih harus memiliki peran Affiliate.');
   }
 
   /** Kupon yang sudah pernah dipakai tidak dihapus (riwayat order tetap utuh); nonaktifkan saja. */

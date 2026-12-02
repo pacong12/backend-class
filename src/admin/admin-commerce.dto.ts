@@ -1,6 +1,6 @@
 import { PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsDate, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, Max, ValidateIf } from 'class-validator';
 import { CouponType, OrderStatus } from '../generated/prisma/enums.js';
 import { PageQueryDto } from '../common/pagination.js';
 
@@ -17,6 +17,10 @@ export class ListOrdersQuery extends PageQueryDto {
 export class CreateCouponDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
   @Matches(/^[A-Z0-9_-]{3,50}$/) code: string;
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsOptional() @IsString() @MaxLength(100) affiliateName?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() affiliateUserId?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(100) commissionPercent?: number;
   @IsEnum(CouponType) type: CouponType;
   /** PERCENT: 1–100 (dicek di controller), FIXED: rupiah */
   @IsInt() @Min(1) value: number;
