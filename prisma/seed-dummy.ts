@@ -51,6 +51,7 @@ const andi = await user('andi', { name: 'Andi Pratama', emailVerifiedAt: null, c
 const rina = await user('rina', { name: 'Rina Wulan', isActive: false, credentialsChangedAt: ago(3), createdAt: ago(28) }); // dinonaktifkan admin
 const dewi = await user('dewi', { name: 'Dewi Lestari', createdAt: ago(40) });
 const eko = await user('eko', { name: 'Eko Saputra', createdAt: ago(12) });
+const affiliate = await user('affiliate', { name: 'Affiliate Dummy', role: 'AFFILIATE', createdAt: ago(30) }); // pemilik kupon DUMMY10
 
 // ── Media: tiap provider & jenis ──
 const media = (data: Prisma.MediaAssetCreateInput) => prisma.mediaAsset.create({ data });
@@ -76,7 +77,13 @@ const editing = await prisma.product.create({
     slug: 'dummy-editing-video', position: maxPos + 1, title: 'Editing Video dengan AI (Dummy)',
     description: 'Kelas dummy lengkap: satu harga, lesson preview, prasyarat, perpustakaan.',
     coverUrl: 'https://picsum.photos/seed/dummy-editing/1200/630', compareAtPrice: 399_000, isPublished: true, createdAt: ago(35),
-    plans: { create: [{ code: 'kelas', name: 'Akses penuh', tier: 1, price: 299_000 }] },
+    plans: {
+      create: [
+        { code: 'kelas', name: 'Akses penuh', tier: 1, price: 299_000 },
+        // Penawaran kedua di halaman jualan: harus tier sama & lebih murah dari paket reguler
+        { code: 'pelajar', name: 'Paket Pelajar', tier: 1, price: 149_000 },
+      ],
+    },
   },
   include: { plans: true },
 });
@@ -184,7 +191,7 @@ await prisma.product.create({
 // ── Kupon: tiap jenis & keadaan ──
 await prisma.coupon.createMany({
   data: [
-    { code: 'DUMMY10', type: 'PERCENT', value: 10, productId: editing.id },
+    { code: 'DUMMY10', type: 'PERCENT', value: 10, productId: editing.id, affiliateUserId: affiliate.id, affiliateName: 'Affiliate Dummy', commissionPercent: 15 },
     { code: 'DUMMYHEMAT', type: 'FIXED', value: 50_000, maxUses: 100, validFrom: ago(10), validUntil: later(30 * 24 * 60) },
     { code: 'DUMMYLAMA', type: 'PERCENT', value: 25, validUntil: ago(1) },
     { code: 'DUMMYOFF', type: 'FIXED', value: 20_000, isActive: false },
@@ -349,7 +356,7 @@ await prisma.loginThrottle.createMany({
 
 const app = (process.env.FRONTEND_URL ?? 'http://localhost:5173').split(',')[0].trim().replace(/\/$/, '');
 console.log(`Data dummy siap. Password semua akun: ${PASSWORD}`);
-console.log(`Akun: admin (SUPERADMIN), budi (Editing + Fotografi), siti (Editing, kupon), andi (belum verifikasi), rina (nonaktif & terkunci), dewi (akses kedaluwarsa), eko (refund) — semua ${DOMAIN}`);
+console.log(`Akun: admin (SUPERADMIN), affiliate (AFFILIATE, pemilik kupon DUMMY10), budi (Editing + Fotografi), siti (Editing, kupon), andi (belum verifikasi), rina (nonaktif & terkunci), dewi (akses kedaluwarsa), eko (refund) — semua ${DOMAIN}`);
 console.log(`Halaman bayar tamu: ${app}/checkout/pay/${oGuest.orderNo}?token=${guestToken}`);
 console.log(`Halaman bayar ganti metode: ${app}/checkout/pay/${oChange.orderNo}?token=${changeToken}`);
 console.log('Kupon: DUMMY10 (10%, kelas editing), DUMMYHEMAT (Rp50.000), DUMMYGRATIS (100%, fotografi), DUMMYLAMA (kedaluwarsa), DUMMYOFF (nonaktif)');
